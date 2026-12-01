@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+/*
+ * DeployOps design tokens.
+ * Ink sidebar, cool paper workspace, petrol accent. Status colors are
+ * semantic only (blocked, failed) and are always paired with a text label.
+ */
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --color-ink: #15232a;
+  --color-ink-raised: #1f3139;
+  --color-ink-line: #2f444c;
+  --color-ink-text: #e6ecea;
+  --color-ink-muted: #9fb1b0;
+
+  --color-paper: #f4f6f5;
+  --color-surface: #ffffff;
+  --color-line: #d5dcda;
+  --color-text: #15232a;
+  --color-muted: #55666b;
+
+  --color-petrol: #0b6e69;
+  --color-petrol-strong: #085551;
+  --color-petrol-soft: #5fa8a3;
+  --color-petrol-tint: #e3f0ee;
+
+  --color-amber: #9a6614;
+  --color-amber-tint: #fbf1de;
+  --color-fault: #b42318;
+  --color-fault-tint: #fdecea;
+
+  /* Type scale (base 15px, ratio ~1.2). */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 100%;
+    color: var(--color-text);
+    background: var(--color-paper);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-size: var(--text-base);
+    line-height: 1.55;
+  }
+
+  h1,
+  h2,
+  h3 {
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-petrol);
+    outline-offset: 2px;
+  }
+}
+
+/* Pipeline track: the single orchestrated motion of the interface. */
+@keyframes track-fill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes stage-arrive {
+  from {
+    background-color: var(--color-ink);
+    border-color: var(--color-ink-line);
+    color: var(--color-ink-muted);
+  }
+  to {
+    background-color: var(--color-petrol);
+    border-color: var(--color-petrol-soft);
+    color: var(--color-ink-text);
+  }
+}
+
+.track-fill {
+  transform-origin: top;
+  animation: track-fill 2.4s cubic-bezier(0.65, 0, 0.35, 1) 0.3s both;
+}
+
+.stage-arrive {
+  animation: stage-arrive 0.35s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track-fill,
+  .stage-arrive {
+    animation: none;
+  }
+}

@@ -14,7 +14,24 @@
 | Composants | shadcn/ui (Radix UI + Tailwind CSS), code versionné dans le dépôt |
 | Tests | Vitest + Testing Library |
 | Lint | ESLint (configuration flat, règles TypeScript et React Hooks) |
-| Gestionnaire de paquets | pnpm |
+| Gestionnaire de paquets | pnpm 12 (version fixée par `packageManager`) |
+
+## Dépendances
+
+- Versions exactes dans `package.json` et `pnpm-lock.yaml` versionné.
+- La politique `minimumReleaseAge` de pnpm (version publiée depuis au moins un
+  jour) est respectée : aucune exception n'est ajoutée dans le dépôt. Une
+  version trop récente est remplacée par la précédente.
+- TypeScript 6.0 : typescript-eslint ne prend pas encore en charge TypeScript 7.
+
+## Identité visuelle
+
+| Élément | Choix |
+|---|---|
+| Typographie | IBM Plex Sans (interface), IBM Plex Mono (données techniques uniquement), auto-hébergées via `@fontsource` |
+| Couleurs | Encre `#15232A` (navigation), papier `#F4F6F5`, surfaces blanches, accent pétrole `#0B6E69`, ambre et rouge réservés aux états |
+| Élément signature | La piste du pipeline (`PipelineTrack`) : étapes numérotées d'un déploiement, animée une seule fois sur la page de connexion |
+| Accessibilité | Focus visible, lien d'évitement, états jamais signalés par la seule couleur, animation désactivée si `prefers-reduced-motion` |
 
 ## Organisation
 
