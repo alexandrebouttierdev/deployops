@@ -1,0 +1,137 @@
+openapi: 3.1.0
+info:
+  title: DeployOps API
+  version: 0.1.0
+  description: |
+    API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
+    Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
+    hors versionnement.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://127.0.0.1:8080
+    description: Développement local
+tags:
+  - name: probes
+    description: Sondes de santé
+paths:
+  /health:
+    get:
+      tags: [probes]
+      operationId: getHealth
+      summary: Liveness — le processus répond
+      description: Ne vérifie aucune dépendance.
+      security: []
+      responses:
+        "200":
+          description: Processus vivant
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Liveness"
+  /ready:
+    get:
+      tags: [probes]
+      operationId: getReadiness
+      summary: Readiness — les dépendances sont disponibles
+      description: |
+        Vérifie PostgreSQL et Redis dans un délai borné. La cause d'un échec
+        est journalisée côté serveur et n'est jamais renvoyée.
+      security: []
+      responses:
+        "200":
+          description: Toutes les dépendances sont disponibles
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Au moins une dépendance est indisponible
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+components:
+  headers:
+    RequestID:
+      description: Identifiant de corrélation, repris de la requête s'il est valide ou généré.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9._:-]{1,128}$"
+  schemas:
+    Liveness:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: array
+          items:
+            type: object
+            required: [name, status]
+            properties:
+              name:
+                type: string
+                examples: [postgres]
+              status:
+                type: string
+                enum: [up, down]
+    Error:
+      description: Format d'erreur normalisé (spécification §8.3).
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - NOT_FOUND
+                - CONFLICT
+                - UNAUTHORIZED
+                - FORBIDDEN
+                - SERVICE_UNAVAILABLE
+                - METHOD_NOT_ALLOWED
+                - INTERNAL_ERROR
+            message:
+              type: string
+              description: Message destiné à l'utilisateur, sans détail interne.
+            details:
+              type: array
+              items:
+                type: object
+                required: [message]
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+  responses:
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

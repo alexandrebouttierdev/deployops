@@ -1,0 +1,29 @@
+# Binaires et artefacts de build
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# Configuration locale et secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Frontend
+/web/node_modules/
+/web/dist/
+/web/coverage/
+/web/.vite/
+*.tsbuildinfo
+
+# Éditeurs et système
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Fichier de spécification déposé à la racine (référence : docs/specification/)
+/deployops-specification-technique-v1.1.md
