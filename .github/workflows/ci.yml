@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Go)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: deployops
+          POSTGRES_PASSWORD: deployops
+          POSTGRES_DB: deployops_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U deployops -d deployops_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:8.12.0-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # Identifiants jetables des conteneurs de service : aucun secret externe.
+      DEPLOYOPS_TEST_DATABASE_URL: postgres://deployops:deployops@127.0.0.1:5432/deployops_test?sslmode=disable
+      DEPLOYOPS_TEST_REDIS_ADDR: 127.0.0.1:6379
+      DEPLOYOPS_TEST_REDIS_DB: "15"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Formatage
+        run: make fmt-check
+
+      - name: go vet
+        run: make vet
+
+      - name: Tests unitaires
+        run: make test
+
+      - name: Tests d'intégration (PostgreSQL, Redis, migrations up/down/up)
+        run: make test-integration
+
+      - name: Migrations via la CLI goose
+        env:
+          DEPLOYOPS_DATABASE_URL: ${{ env.DEPLOYOPS_TEST_DATABASE_URL }}
+        run: |
+          make migrate-up
+          make migrate-status
+
+      - name: Code sqlc à jour
+        run: make sqlc-check
+
+      - name: Build des binaires
+        run: make build
+
+  frontend:
+    name: Frontend (React)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Installation
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

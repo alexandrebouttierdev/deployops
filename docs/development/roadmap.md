@@ -10,14 +10,14 @@ Légende : `[x]` fait · `[ ]` à faire
 
 | Tâche | Vérification |
 |---|---|
-| [ ] Documentation initiale, ADR 001–003, copie de la spécification | `cmp` spécification ; documents présents |
-| [ ] Module Go, configuration centralisée, logs slog JSON | `go test ./internal/config/... ./internal/logging/...` |
-| [ ] API Gin : `/health`, `/ready`, erreurs normalisées, request ID, arrêt propre | Tests HTTP ; `curl` sur `/health` et `/ready` |
-| [ ] PostgreSQL : pool pgx, migration `users`/`sessions`, sqlc | `make migrate-up` ; `make sqlc-check` ; tests d'intégration |
-| [ ] Redis/Asynq : client, contrôle de disponibilité | `/ready` renvoie 503 si Redis est arrêté |
-| [ ] Worker Asynq : démarrage, santé, arrêt propre | `curl` santé Worker ; arrêt SIGTERM propre |
-| [ ] Frontend : Vite/React/TS strict, routes, client API, layout, pages provisoires | `pnpm lint`, `pnpm test`, `pnpm build` |
-| [ ] Environnement de dev : `compose.yaml`, `.env.example`, `Makefile` | `make dev-up && make migrate-up && make test` |
+| [x] Documentation initiale, ADR 001–003, copie de la spécification | `cmp` spécification ; documents présents |
+| [x] Module Go, configuration centralisée, logs slog JSON | `go test ./internal/config/... ./internal/logging/...` |
+| [x] API Gin : `/health`, `/ready`, erreurs normalisées, request ID, arrêt propre | Tests HTTP ; `curl` sur `/health` et `/ready` |
+| [x] PostgreSQL : pool pgx, migration `users`/`sessions`, sqlc | `make migrate-up` ; `make sqlc-check` ; tests d'intégration |
+| [x] Redis/Asynq : client, contrôle de disponibilité | `/ready` renvoie 503 si Redis est arrêté |
+| [x] Worker Asynq : démarrage, santé, arrêt propre | `curl` santé Worker ; arrêt SIGTERM propre |
+| [x] Frontend : Vite/React/TS strict, routes, client API, layout, pages provisoires | `pnpm lint`, `pnpm test`, `pnpm build` |
+| [x] Environnement de dev : `compose.yaml`, `.env.example`, `Makefile` | `make dev-up && make migrate-up && make test` |
 | [ ] CI GitHub Actions sans secrets | Pipeline verte sur `dev` |
 
 ## Phase 1 — Fondations (fin)

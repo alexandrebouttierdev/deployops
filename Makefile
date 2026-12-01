@@ -1,0 +1,127 @@
+# DeployOps — commandes de développement. `make help` liste les cibles.
+
+# Charge .env s'il existe (format KEY=VALUE, sans guillemets).
+-include .env
+export
+
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+GO          ?= go
+PNPM        ?= pnpm
+DOCKER      ?= docker
+BIN_DIR     := bin
+WEB_DIR     := web
+
+GOOSE_VERSION := v3.30.2
+SQLC_IMAGE    := sqlc/sqlc:1.31.1
+# goose limité au pilote PostgreSQL.
+GOOSE_TAGS := no_clickhouse,no_libsql,no_mssql,no_mysql,no_sqlite3,no_vertica,no_ydb
+GOOSE      := $(GO) run -tags $(GOOSE_TAGS) github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir migrations
+SQLC       := $(DOCKER) run --rm -u "$$(id -u):$$(id -g)" -v "$(CURDIR):/src:z" -w /src $(SQLC_IMAGE)
+
+GO_BUILD_FLAGS := -trimpath -ldflags "-s -w"
+
+.PHONY: help
+help: ## Affiche cette aide
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+## ---------------------------------------------------------------- Services
+
+.PHONY: dev-up dev-down dev-reset dev-logs
+dev-up: ## Démarre PostgreSQL et Redis (compose.yaml)
+	$(DOCKER) compose up -d --wait
+
+dev-down: ## Arrête PostgreSQL et Redis (données conservées)
+	$(DOCKER) compose down
+
+dev-reset: ## Arrête les services et SUPPRIME leurs volumes
+	$(DOCKER) compose down --volumes
+
+dev-logs: ## Suit les logs des services
+	$(DOCKER) compose logs -f
+
+## ---------------------------------------------------------------- Base de données
+
+.PHONY: migrate-up migrate-down migrate-status migrate-create sqlc sqlc-check
+migrate-up: require-db ## Applique les migrations
+	$(GOOSE) postgres "$$DEPLOYOPS_DATABASE_URL" up
+
+migrate-down: require-db ## Annule la dernière migration
+	$(GOOSE) postgres "$$DEPLOYOPS_DATABASE_URL" down
+
+migrate-status: require-db ## Affiche l'état des migrations
+	$(GOOSE) postgres "$$DEPLOYOPS_DATABASE_URL" status
+
+migrate-create: ## Crée une migration SQL : make migrate-create name=add_xxx
+	@test -n "$(name)" || { echo "usage : make migrate-create name=add_xxx" >&2; exit 1; }
+	$(GOOSE) -s create $(name) sql
+
+sqlc: ## Régénère le code d'accès aux données (sqlc)
+	$(SQLC) generate
+
+sqlc-check: ## Vérifie que le code sqlc est à jour
+	$(SQLC) diff
+
+.PHONY: require-db
+require-db:
+	@test -n "$$DEPLOYOPS_DATABASE_URL" || { echo "DEPLOYOPS_DATABASE_URL n'est pas défini (copiez .env.example vers .env)" >&2; exit 1; }
+
+## ---------------------------------------------------------------- Backend
+
+.PHONY: fmt fmt-check vet test test-integration build run-api run-worker
+fmt: ## Formate le code Go
+	gofmt -w cmd internal migrations
+
+fmt-check: ## Vérifie le formatage Go
+	@out="$$(gofmt -l cmd internal migrations)"; if [ -n "$$out" ]; then echo "Fichiers non formatés :"; echo "$$out"; exit 1; fi
+
+vet: ## Analyse statique go vet (unitaire et intégration)
+	$(GO) vet ./...
+	$(GO) vet -tags integration ./...
+
+test: ## Tests unitaires Go
+	$(GO) test -race -count=1 ./...
+
+test-integration: ## Tests d'intégration Go (PostgreSQL et Redis requis)
+	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }
+	$(GO) test -race -count=1 -tags integration ./...
+
+build: ## Compile bin/deployops-api et bin/deployops-worker
+	CGO_ENABLED=0 $(GO) build $(GO_BUILD_FLAGS) -o $(BIN_DIR)/deployops-api ./cmd/api
+	CGO_ENABLED=0 $(GO) build $(GO_BUILD_FLAGS) -o $(BIN_DIR)/deployops-worker ./cmd/worker
+
+run-api: ## Lance l'API en local
+	$(GO) run ./cmd/api
+
+run-worker: ## Lance le Worker en local
+	$(GO) run ./cmd/worker
+
+## ---------------------------------------------------------------- Frontend
+
+.PHONY: web-install web-dev web-lint web-typecheck web-test web-build
+web-install: ## Installe les dépendances frontend (lockfile figé)
+	cd $(WEB_DIR) && $(PNPM) install --frozen-lockfile
+
+web-dev: ## Lance le serveur de développement Vite
+	cd $(WEB_DIR) && $(PNPM) dev
+
+web-lint: ## ESLint
+	cd $(WEB_DIR) && $(PNPM) lint
+
+web-typecheck: ## Vérification TypeScript
+	cd $(WEB_DIR) && $(PNPM) typecheck
+
+web-test: ## Tests Vitest
+	cd $(WEB_DIR) && $(PNPM) test
+
+web-build: ## Build de production du frontend
+	cd $(WEB_DIR) && $(PNPM) build
+
+## ---------------------------------------------------------------- Global
+
+.PHONY: check clean
+check: fmt-check vet test sqlc-check build web-lint web-typecheck web-test web-build ## Vérifications exécutées par la CI (hors intégration)
+
+clean: ## Supprime les artefacts de build
+	rm -rf $(BIN_DIR) $(WEB_DIR)/dist

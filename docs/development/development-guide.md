@@ -39,6 +39,7 @@ curl -s http://127.0.0.1:8081/ready
 | Commande | Effet |
 |---|---|
 | `make dev-up` / `make dev-down` | Démarre / arrête PostgreSQL et Redis |
+| `make dev-reset` | Arrête les services et **supprime** leurs volumes |
 | `make migrate-up` / `make migrate-down` / `make migrate-status` | Migrations goose |
 | `make migrate-create name=xxx` | Crée une migration SQL séquentielle |
 | `make sqlc` | Régénère le code sqlc |
@@ -48,8 +49,21 @@ curl -s http://127.0.0.1:8081/ready
 | `make test` | Tests unitaires Go |
 | `make test-integration` | Tests d'intégration (PostgreSQL et Redis requis) |
 | `make build` | Binaires `bin/deployops-api` et `bin/deployops-worker` |
-| `make web-lint` / `make web-test` / `make web-build` | Frontend |
+| `make web-install` | Installe les dépendances frontend (lockfile figé) |
+| `make web-lint` / `make web-typecheck` / `make web-test` / `make web-build` | Frontend |
 | `make check` | Toutes les vérifications exécutées par la CI |
+
+## Intégration continue
+
+`.github/workflows/ci.yml` exécute deux jobs sans aucun secret externe :
+
+- **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
+  des conteneurs de service PostgreSQL et Redis (dont migrations
+  up → down → up), CLI goose, `sqlc diff`, build des binaires.
+- **Frontend** : installation avec lockfile figé, ESLint, TypeScript, Vitest,
+  build.
+
+Les actions GitHub sont épinglées par SHA de commit.
 
 ## Configuration
 
@@ -76,7 +90,11 @@ pas de Gin hors de `internal/delivery/httpapi`, pas de `sqlcgen` hors de
 
 - Unitaires : à côté du code (`xxx_test.go`), sans dépendance externe.
 - Intégration : fichiers avec `//go:build integration`, base de test
-  `deployops_test` (créée automatiquement par `compose.yaml`).
+  `deployops_test` (créée à l'initialisation du volume par
+  `scripts/dev/postgres-init.sql`) et base Redis 15. Les tests refusent de
+  s'exécuter sur une base PostgreSQL dont le nom ne finit pas par `_test`.
+- Si le volume PostgreSQL existait avant l'ajout du script, créez la base à la
+  main : `docker compose exec postgres createdb -U deployops deployops_test`.
 - Frontend : `*.test.tsx` à côté des composants.
 
 ### Git
