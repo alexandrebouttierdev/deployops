@@ -1,0 +1,103 @@
+# Roadmap de développement
+
+> Référence : spécification §24 (phases) et §25 (critères d'acceptation).
+> Chaque tâche est terminée lorsque son critère de vérification est satisfait
+> et que la CI passe. Un module complexe à la fois.
+
+Légende : `[x]` fait · `[ ]` à faire
+
+## Phase 0 — Socle technique (session initiale)
+
+| Tâche | Vérification |
+|---|---|
+| [ ] Documentation initiale, ADR 001–003, copie de la spécification | `cmp` spécification ; documents présents |
+| [ ] Module Go, configuration centralisée, logs slog JSON | `go test ./internal/config/... ./internal/logging/...` |
+| [ ] API Gin : `/health`, `/ready`, erreurs normalisées, request ID, arrêt propre | Tests HTTP ; `curl` sur `/health` et `/ready` |
+| [ ] PostgreSQL : pool pgx, migration `users`/`sessions`, sqlc | `make migrate-up` ; `make sqlc-check` ; tests d'intégration |
+| [ ] Redis/Asynq : client, contrôle de disponibilité | `/ready` renvoie 503 si Redis est arrêté |
+| [ ] Worker Asynq : démarrage, santé, arrêt propre | `curl` santé Worker ; arrêt SIGTERM propre |
+| [ ] Frontend : Vite/React/TS strict, routes, client API, layout, pages provisoires | `pnpm lint`, `pnpm test`, `pnpm build` |
+| [ ] Environnement de dev : `compose.yaml`, `.env.example`, `Makefile` | `make dev-up && make migrate-up && make test` |
+| [ ] CI GitHub Actions sans secrets | Pipeline verte sur `dev` |
+
+## Phase 1 — Fondations (fin)
+
+| Tâche | Vérification |
+|---|---|
+| [ ] ADR authentification : sessions, CSRF, création de l'administrateur initial | ADR validé |
+| [ ] Domaine `user` (rôles Administrator/Developer/Viewer) | Tests unitaires du domaine |
+| [ ] Hash Argon2id, création de session (jeton aléatoire, hash stocké) | Tests unitaires |
+| [ ] `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | Tests HTTP + intégration |
+| [ ] Cookie `HttpOnly`/`Secure`/`SameSite`, protection CSRF | Tests HTTP |
+| [ ] Limitation de débit sur `/auth/login` | Test HTTP |
+| [ ] Expiration, révocation et purge des sessions | Tests d'intégration |
+| [ ] Service d'autorisation par rôle | Tests des règles d'autorisation |
+| [ ] Commande de création de l'administrateur initial | Test + documentation |
+| [ ] Frontend : connexion réelle, garde de routes, déconnexion | Tests Vitest |
+| [ ] Contrat OpenAPI des routes d'authentification | Lint OpenAPI en CI |
+
+## Phase 2 — Applications et Git
+
+| Tâche | Vérification |
+|---|---|
+| [ ] ADR chiffrement (clé principale, rotation, §26.3) | ADR validé |
+| [ ] Service de chiffrement des secrets au repos | Tests unitaires (round-trip, clé invalide) |
+| [ ] ADR connexions Git et renouvellement des tokens (§26.4) | ADR validé |
+| [ ] Interface `GitProvider` ; adaptateurs GitHub puis GitLab | Tests avec doubles HTTP |
+| [ ] Connexions Git, dépôts, branches (modèle `repositories`) | Tests d'intégration |
+| [ ] ADR environnements logiques et format de configuration d'application (§26.1) | ADR validé |
+| [ ] Applications : CRUD, pagination, autorisations | Tests HTTP + autorisation |
+| [ ] Variables d'environnement et secrets (masquage API/UI) | Tests : jamais de valeur secrète renvoyée |
+| [ ] Webhooks : signature, déduplication, mise en file | Tests de validation webhook |
+
+## Phase 3 — Build et déploiement
+
+| Tâche | Vérification |
+|---|---|
+| [ ] Machine à états du déploiement et des étapes (§11.2) | Tests des transitions |
+| [ ] Pipeline : persistance puis mise en file, réconciliation (ADR-003) | Tests d'idempotence |
+| [ ] ADR isolation des builds et limites (§26.6) | ADR validé |
+| [ ] Build BuildKit isolé, tag par commit, digest OCI | Test sur dépôt d'exemple |
+| [ ] ADR stockage des logs et rapports volumineux (§26.2) | ADR validé |
+| [ ] Logs de build/déploiement consultables | Tests HTTP |
+| [ ] Génération Compose par application/environnement | Tests de génération (golden files) |
+| [ ] Déploiement Compose et health checks | Test d'intégration Docker dédié |
+| [ ] Redéploiement d'une version précédente par digest | Test d'intégration |
+| [ ] Politique de rétention des images (§26.7) | Tests unitaires |
+
+## Phase 4 — Traefik et domaines
+
+| Tâche | Vérification |
+|---|---|
+| [ ] ADR génération/validation des fichiers Traefik et mode d'intégration (§26.5, §26.10) | ADR validé |
+| [ ] Écriture atomique de la configuration dynamique, copie de la dernière valide | Tests unitaires |
+| [ ] Domaines multiples par application, domaine principal, conflits | Tests |
+| [ ] Vérification DNS | Tests avec résolveur simulé |
+| [ ] Intégration Cloudflare (zone, enregistrements gérés) | Tests avec doubles HTTP |
+| [ ] Let's Encrypt HTTP-01, DNS-01, wildcard, renouvellement | Environnement de staging Let's Encrypt |
+| [ ] Redirection HTTP → HTTPS | Test d'intégration Traefik |
+
+## Phase 5 — DevSecOps
+
+| Tâche | Vérification |
+|---|---|
+| [ ] Exécution contrôlée des scanners (Semgrep, Gitleaks, Trivy, Grype, Syft, Hadolint) | Tests par adaptateur |
+| [ ] Génération SBOM | Test sur image d'exemple |
+| [ ] Agrégation et persistance des rapports (sans secret en clair) | Tests |
+| [ ] Security Gate configurable par application | Tests des politiques |
+| [ ] Blocage des déploiements, raison exploitable | Tests de bout en bout du pipeline |
+
+## Phase 6 — Finition et distribution
+
+| Tâche | Vérification |
+|---|---|
+| [ ] Notifications Gotify, Telegram, email, webhooks (asynchrones) | Tests avec doubles |
+| [ ] Journal d'audit des actions sensibles | Tests |
+| [ ] Métriques techniques minimales | Test des endpoints |
+| [ ] Durcissement de sécurité (en-têtes, CORS, revue) | Revue de sécurité |
+| [ ] Tests end-to-end des parcours critiques | Pipeline E2E verte |
+| [ ] Images de livraison épinglées, scans du dépôt en CI | CI |
+| [ ] Installation Docker Compose documentée et testée | Installation sur VM vierge |
+| [ ] Installation native systemd documentée et testée | Installation sur VM vierge |
+| [ ] Sauvegarde/restauration (base + clé de chiffrement) testée | Restauration testée |
+| [ ] Première release stable | Critères §25 cochés |

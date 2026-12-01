@@ -1,0 +1,119 @@
+# Architecture backend
+
+> Références : spécification §5, §7, §8, §17, §20 ;
+> [ADR-001](../decisions/ADR-001-project-architecture.md),
+> [ADR-002](../decisions/ADR-002-database-access.md),
+> [ADR-003](../decisions/ADR-003-background-jobs.md).
+
+## Organisation du code
+
+```text
+cmd/
+  api/main.go            Assemblage et démarrage de l'API (Gin)
+  worker/main.go         Assemblage et démarrage du Worker (Asynq)
+internal/
+  config/                Configuration centralisée, validée au démarrage
+  logging/               Logger slog JSON + identifiant de corrélation
+  domain/                Entités, règles métier, erreurs métier (stdlib uniquement)
+    apperror/            Vocabulaire d'erreurs partagé (Kind + message public)
+  usecase/               Cas d'usage ; définissent les interfaces dont ils ont besoin
+    health/              Disponibilité des dépendances
+  delivery/
+    httpapi/             Gin : routeur, middlewares, DTO, traduction des erreurs
+    probe/               Handlers /health et /ready (net/http), réutilisés par l'API et le Worker
+  repository/
+    postgres/            Pool pgx, adaptateurs de persistance
+      sqlcgen/           Code généré par sqlc (jamais importé hors de repository/)
+  infrastructure/
+    queue/               Client Redis, serveur Asynq
+migrations/              Migrations SQL goose versionnées
+queries/                 Requêtes SQL source de sqlc
+api/openapi.yaml         Contrat HTTP
+```
+
+Les packages sont créés lorsqu'un besoin réel apparaît : `domain/user`,
+`infrastructure/docker`, `infrastructure/traefik`, etc. arriveront avec leurs
+modules respectifs.
+
+## Règles de dépendance
+
+| Couche | Peut importer | Ne doit jamais importer |
+|---|---|---|
+| `domain/...` | bibliothèque standard | Gin, pgx, Redis, Docker, `usecase`, `delivery` |
+| `usecase/...` | `domain` | Gin, pgx, `sqlcgen`, clients techniques |
+| `delivery/httpapi` | `usecase`, `domain` (erreurs, types) | `repository`, `sqlcgen` |
+| `repository/postgres` | `domain`, pgx, `sqlcgen` | Gin, `delivery` |
+| `infrastructure/...` | `domain`, SDK techniques | Gin, `delivery` |
+| `cmd/...` | tout | — |
+
+- `*gin.Context` ne sort jamais de `delivery/httpapi`. Les handlers extraient
+  les données de la requête, appellent le use case avec un `context.Context`
+  puis sérialisent la réponse.
+- Les interfaces sont déclarées **côté consommateur** (dans le use case) et
+  seulement lorsqu'il existe plusieurs implémentations ou un besoin de test.
+
+## Flux d'une requête HTTP
+
+```text
+Requête → RequestID → Recovery → AccessLog → Handler (DTO + validation)
+        → Use case (context.Context, types métier)
+        → Port (interface) → Adaptateur (pgx/sqlc, Redis, Docker…)
+        ← erreur métier (apperror.Kind) ← …
+Handler → traduction en {"error":{"code","message","details"}} + statut HTTP
+```
+
+## Gestion des erreurs
+
+- Les couches internes retournent des erreurs Go enveloppées (`fmt.Errorf("…: %w", err)`).
+- Une erreur destinée au client est un `*apperror.Error` portant un `Kind`
+  (`validation`, `not_found`, `conflict`, `unauthorized`, `forbidden`,
+  `unavailable`) et un message public.
+- `delivery/httpapi` traduit le `Kind` en statut HTTP et code d'erreur
+  (`VALIDATION_ERROR`, `NOT_FOUND`…). Toute autre erreur devient
+  `500 INTERNAL_ERROR` avec un message générique ; le détail n'apparaît que dans
+  les logs, accompagné du `request_id`.
+
+## Logs et corrélation
+
+- `log/slog` avec sortie JSON par défaut (texte autorisé en développement).
+- Middleware `RequestID` : réutilise `X-Request-ID` s'il est valide, sinon en génère un,
+  le renvoie dans la réponse et l'injecte dans le `context.Context`.
+- Le handler slog ajoute automatiquement `request_id` à tout log émis avec un
+  contexte qui le porte (`logger.InfoContext(ctx, …)`).
+- Les valeurs sensibles de configuration utilisent le type `config.Secret`, qui
+  se masque dans `String()`, `slog.LogValuer` et JSON.
+
+## Santé
+
+| Endpoint | Rôle | Dépendances vérifiées |
+|---|---|---|
+| `GET /health` | Liveness : le processus répond | aucune |
+| `GET /ready` | Readiness : le processus peut servir | PostgreSQL, Redis |
+
+`/ready` exécute les contrôles en parallèle avec un délai borné et renvoie
+`503` si l'un d'eux échoue. La réponse ne contient que le nom et l'état de
+chaque dépendance : la cause détaillée est journalisée, jamais exposée.
+
+Le Worker expose les mêmes endpoints sur une adresse dédiée
+(`DEPLOYOPS_WORKER_HEALTH_ADDR`), servis par `net/http`.
+
+## Configuration
+
+Variables d'environnement préfixées `DEPLOYOPS_`. Toute variable sensible
+accepte une variante `_FILE` (secret monté depuis un fichier, §20). La
+configuration est validée au démarrage ; une erreur arrête le processus avec un
+message explicite. Les paramètres Docker, Traefik, Let's Encrypt, Cloudflare et
+la clé de chiffrement seront ajoutés avec les modules qui les utilisent.
+
+## Arrêt propre
+
+- API : `signal.NotifyContext` (SIGINT, SIGTERM) → `http.Server.Shutdown` avec
+  délai configurable → fermeture du pool PostgreSQL et du client Redis.
+- Worker : `asynq.Server.Shutdown` attend la fin des tâches en cours dans la
+  limite de `DEPLOYOPS_WORKER_SHUTDOWN_TIMEOUT`, puis ferme les connexions.
+
+## Tests
+
+- Unitaires : `go test ./...` — aucun service externe requis.
+- Intégration : `go test -tags integration ./...` — PostgreSQL et Redis réels
+  (Compose en local, conteneurs de service en CI).

@@ -1,0 +1,92 @@
+# Guide de développement
+
+## Prérequis
+
+| Outil | Version | Usage |
+|---|---|---|
+| Go | 1.26 | Backend |
+| Node.js | 22 LTS | Frontend |
+| pnpm | 10+ | Gestionnaire de paquets frontend |
+| Docker Engine + Compose v2 | récent | PostgreSQL, Redis, sqlc |
+| GNU Make | — | Commandes du projet |
+
+goose est fourni par `go tool goose` (version fixée dans `go.mod`) et sqlc par
+l'image `sqlc/sqlc:1.31.1` : aucune installation globale n'est nécessaire.
+
+## Démarrage rapide
+
+```bash
+cp .env.example .env          # valeurs de développement, aucun secret réel
+make dev-up                   # PostgreSQL + Redis
+make migrate-up               # applique les migrations
+make run-api                  # terminal 1 — http://127.0.0.1:8080
+make run-worker               # terminal 2 — santé sur http://127.0.0.1:8081
+make web-install && make web-dev   # terminal 3 — http://127.0.0.1:5173
+```
+
+Vérification :
+
+```bash
+curl -s http://127.0.0.1:8080/health
+curl -s http://127.0.0.1:8080/ready
+curl -s http://127.0.0.1:8081/ready
+```
+
+## Commandes
+
+`make help` liste toutes les cibles. Les principales :
+
+| Commande | Effet |
+|---|---|
+| `make dev-up` / `make dev-down` | Démarre / arrête PostgreSQL et Redis |
+| `make migrate-up` / `make migrate-down` / `make migrate-status` | Migrations goose |
+| `make migrate-create name=xxx` | Crée une migration SQL séquentielle |
+| `make sqlc` | Régénère le code sqlc |
+| `make sqlc-check` | Vérifie que le code généré est à jour |
+| `make fmt` / `make fmt-check` | Formatage Go |
+| `make vet` | `go vet` |
+| `make test` | Tests unitaires Go |
+| `make test-integration` | Tests d'intégration (PostgreSQL et Redis requis) |
+| `make build` | Binaires `bin/deployops-api` et `bin/deployops-worker` |
+| `make web-lint` / `make web-test` / `make web-build` | Frontend |
+| `make check` | Toutes les vérifications exécutées par la CI |
+
+## Configuration
+
+Toutes les variables sont décrites dans `.env.example`. Le `Makefile` charge
+`.env` s'il existe. Une variable sensible `DEPLOYOPS_X` peut être fournie via
+`DEPLOYOPS_X_FILE` (chemin vers un fichier contenant la valeur).
+
+## Conventions
+
+### Architecture
+
+Respecter les règles de [backend-architecture.md](../architecture/backend-architecture.md) :
+pas de Gin hors de `internal/delivery/httpapi`, pas de `sqlcgen` hors de
+`internal/repository/postgres`, interfaces déclarées côté consommateur.
+
+### Base de données
+
+1. `make migrate-create name=add_xxx` puis écrire les sections Up et Down.
+2. `make migrate-up`, puis vérifier `make migrate-down && make migrate-up`.
+3. Ajouter les requêtes dans `queries/`, puis `make sqlc`.
+4. Ne jamais modifier une migration déjà publiée.
+
+### Tests
+
+- Unitaires : à côté du code (`xxx_test.go`), sans dépendance externe.
+- Intégration : fichiers avec `//go:build integration`, base de test
+  `deployops_test` (créée automatiquement par `compose.yaml`).
+- Frontend : `*.test.tsx` à côté des composants.
+
+### Git
+
+- Branche de travail `dev` ; `main` reçoit les versions stables.
+- Un commit par étape vérifiée, message à l'impératif décrivant l'intention.
+- Ne jamais committer `.env` ni aucun secret.
+
+### Décisions
+
+Tout changement architectural notable fait l'objet d'un ADR dans
+`docs/decisions/` (numérotation continue, statut, contexte, décision,
+conséquences).

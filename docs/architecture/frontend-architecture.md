@@ -1,0 +1,70 @@
+# Architecture frontend
+
+> Référence : spécification §6.
+
+## Stack
+
+| Besoin | Choix |
+|---|---|
+| Build et dev server | Vite |
+| Langage | TypeScript (`strict`) |
+| Routage | React Router |
+| Données distantes | TanStack Query |
+| Formulaires | React Hook Form + Zod (`@hookform/resolvers`) |
+| Composants | shadcn/ui (Radix UI + Tailwind CSS), code versionné dans le dépôt |
+| Tests | Vitest + Testing Library |
+| Lint | ESLint (configuration flat, règles TypeScript et React Hooks) |
+| Gestionnaire de paquets | pnpm |
+
+## Organisation
+
+```text
+web/src/
+  app/            Point d'entrée : providers (QueryClient, Router), routes
+  components/
+    ui/           Composants shadcn/ui (primitives accessibles, personnalisées)
+    layout/       Layout principal, navigation latérale, en-tête
+  features/       Code par domaine fonctionnel (auth, applications, settings…)
+    <feature>/    api.ts (appels), schemas.ts (Zod), composants propres
+  pages/          Composants de route, minces : composent les features
+  lib/
+    api/          Client HTTP centralisé, ApiError
+    env.ts        Variables d'environnement validées par Zod
+  test/           Configuration et utilitaires de test
+```
+
+Règle : une page ne fait pas d'appel `fetch` directement ; elle passe par
+`features/<x>/api.ts`, qui s'appuie sur le client centralisé.
+
+## Appels API
+
+- Un client unique (`lib/api/client.ts`) basé sur `fetch` :
+  - préfixe `VITE_API_BASE_URL` (par défaut `/api/v1`, proxifié par Vite en dev) ;
+  - `credentials: "include"` pour le cookie de session ;
+  - en-têtes JSON ; corps typés.
+- Toute réponse non 2xx est convertie en `ApiError` à partir du format normalisé
+  `{"error":{"code","message","details"}}`. Une réponse illisible ou une erreur
+  réseau produit une `ApiError` avec un code dédié (`NETWORK_ERROR`,
+  `INVALID_RESPONSE`).
+- TanStack Query ne relance pas les erreurs 4xx ; une 401 redirigera vers la
+  page de connexion lorsque l'authentification sera implémentée.
+
+## Variables d'environnement
+
+Seules les variables `VITE_*` sont exposées au navigateur. Elles sont validées
+au démarrage par un schéma Zod (`lib/env.ts`). Aucun secret ne doit y figurer :
+tout ce qui est embarqué dans le bundle est public.
+
+## Sécurité côté interface
+
+- Aucune logique d'autorisation n'est considérée comme fiable côté client ; le
+  backend vérifie toujours.
+- Les secrets ne sont jamais réaffichés après enregistrement (§6.3).
+- Pas de stockage de jeton dans `localStorage` : la session repose sur un cookie
+  `HttpOnly`.
+
+## UX (§6.3)
+
+États de chargement, erreur, vide et succès explicites ; navigation clavier ;
+contrastes suffisants ; confirmation des actions destructrices ; interface
+pensée pour le desktop mais responsive.
