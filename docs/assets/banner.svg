@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">DeployOps</title>
+  <desc id="desc">Plateforme self-hosted de déploiement. Les six étapes d'un déploiement : récupération du commit, build de l'image, analyse de sécurité, Security Gate, déploiement Compose, vérification de santé.</desc>
+  <style>
+    .name { font: 600 46px "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif; fill: #E6ECEA; letter-spacing: -0.5px; }
+    .tagline { font: 400 22px "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif; fill: #9FB1B0; }
+    .label { font: 500 16px "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif; fill: #E6ECEA; }
+    .num { font: 500 14px "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace; fill: #E6ECEA; }
+    .stage { fill: #0B6E69; stroke: #5FA8A3; stroke-width: 2; animation: arrive 0.35s ease-out both; }
+    .fill { transform-box: fill-box; transform-origin: left center; animation: grow 2.4s cubic-bezier(0.65, 0, 0.35, 1) 0.3s both; }
+    @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    @keyframes arrive { from { fill: #15232A; stroke: #2F444C; } to { fill: #0B6E69; stroke: #5FA8A3; } }
+    @media (prefers-reduced-motion: reduce) { .stage, .fill { animation: none; } }
+  </style>
+
+  <rect width="1280" height="360" rx="18" fill="#15232A"/>
+
+  <!-- Marque : rail à deux arrêts -->
+  <g transform="translate(80 70)">
+    <rect width="60" height="60" rx="13" fill="#1F3139"/>
+    <path d="M17 15v30" stroke="#5FA8A3" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="17" cy="19" r="4.6" fill="#E6ECEA"/>
+    <circle cx="17" cy="41" r="4.6" fill="#E6ECEA"/>
+    <path d="M28 22.5h15M28 37.5h9.5" stroke="#E6ECEA" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+  <text x="160" y="116" class="name">DeployOps</text>
+  <text x="80" y="180" class="tagline">Plateforme self-hosted de déploiement : du commit au conteneur,</text>
+  <text x="80" y="212" class="tagline">chaque étape vérifiée sur votre serveur.</text>
+
+  <!-- Piste du pipeline (§11.1) -->
+  <line x1="140" y1="276" x2="1140" y2="276" stroke="#2F444C" stroke-width="2"/>
+  <rect class="fill" x="140" y="275" width="1000" height="2" fill="#5FA8A3"/>
+
+  <g>
+    <circle class="stage" cx="140" cy="276" r="17" style="animation-delay: 300ms"/>
+    <circle class="stage" cx="340" cy="276" r="17" style="animation-delay: 780ms"/>
+    <circle class="stage" cx="540" cy="276" r="17" style="animation-delay: 1260ms"/>
+    <circle class="stage" cx="740" cy="276" r="17" style="animation-delay: 1740ms"/>
+    <circle class="stage" cx="940" cy="276" r="17" style="animation-delay: 2220ms"/>
+    <circle class="stage" cx="1140" cy="276" r="17" style="animation-delay: 2700ms"/>
+  </g>
+  <g text-anchor="middle" dominant-baseline="central">
+    <text x="140" y="277" class="num">1</text>
+    <text x="340" y="277" class="num">2</text>
+    <text x="540" y="277" class="num">3</text>
+    <text x="740" y="277" class="num">4</text>
+    <text x="940" y="277" class="num">5</text>
+    <text x="1140" y="277" class="num">6</text>
+  </g>
+  <g text-anchor="middle">
+    <text x="140" y="324" class="label">Commit</text>
+    <text x="340" y="324" class="label">Build de l'image</text>
+    <text x="540" y="324" class="label">Analyse de sécurité</text>
+    <text x="740" y="324" class="label">Security Gate</text>
+    <text x="940" y="324" class="label">Déploiement Compose</text>
+    <text x="1140" y="324" class="label">Santé vérifiée</text>
+  </g>
+</svg>
