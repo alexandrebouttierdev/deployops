@@ -2,6 +2,8 @@ package config
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,11 +11,20 @@ import (
 	"deployops/internal/logging"
 )
 
+const testDSN = "postgres://u:p@localhost:5432/db"
+
 // env returns a lookup function backed by vars, keys given without prefix.
+// DATABASE_URL defaults to testDSN unless vars sets it (an empty value unsets it).
 func env(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
-		v, ok := vars[strings.TrimPrefix(name, Prefix)]
-		return v, ok
+		key := strings.TrimPrefix(name, Prefix)
+		if v, ok := vars[key]; ok {
+			return v, v != ""
+		}
+		if key == "DATABASE_URL" {
+			return testDSN, true
+		}
+		return "", false
 	}
 }
 
@@ -79,5 +90,75 @@ func TestBlankValueUsesDefault(t *testing.T) {
 	}
 	if cfg.API.Addr != "127.0.0.1:8080" {
 		t.Errorf("API.Addr = %q, blank must fall back to default", cfg.API.Addr)
+	}
+}
+
+func TestDatabaseAndRedis(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"DATABASE_MAX_CONNS": "20",
+		"REDIS_ADDR":         "redis:6379",
+		"REDIS_PASSWORD":     "s3cret",
+		"REDIS_DB":           "2",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Database.URL.Reveal() != testDSN || cfg.Database.MaxConns != 20 {
+		t.Errorf("database = %+v", cfg.Database)
+	}
+	if cfg.Redis.Addr != "redis:6379" || cfg.Redis.Password.Reveal() != "s3cret" || cfg.Redis.DB != 2 {
+		t.Errorf("redis = %+v", cfg.Redis)
+	}
+}
+
+func TestDatabaseURLRequired(t *testing.T) {
+	_, err := Load(env(map[string]string{"DATABASE_URL": ""}))
+	if err == nil || !strings.Contains(err.Error(), Prefix+"DATABASE_URL") {
+		t.Fatalf("missing DATABASE_URL must be reported, got %v", err)
+	}
+}
+
+func TestSecretFromFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dsn")
+	if err := os.WriteFile(path, []byte("postgres://from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "", "DATABASE_URL_FILE": path}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Database.URL.Reveal(); got != "postgres://from-file" {
+		t.Errorf("URL = %q, trailing newline must be trimmed", got)
+	}
+}
+
+func TestSecretFileErrors(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := map[string]map[string]string{
+		"both set":     {"DATABASE_URL_FILE": empty},
+		"missing file": {"DATABASE_URL": "", "DATABASE_URL_FILE": "/nonexistent/dsn"},
+		"empty file":   {"DATABASE_URL": "", "DATABASE_URL_FILE": empty},
+	}
+	for name, vars := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load(env(vars)); err == nil {
+				t.Fatal("Load must fail")
+			}
+		})
+	}
+}
+
+func TestLogValueHidesSecrets(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"REDIS_PASSWORD": "s3cret"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("cfg", "config", cfg)
+	if strings.Contains(buf.String(), "s3cret") || strings.Contains(buf.String(), "u:p@") {
+		t.Fatalf("configuration log leaks a secret: %s", buf.String())
 	}
 }

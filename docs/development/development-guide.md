@@ -10,8 +10,8 @@
 | Docker Engine + Compose v2 | récent | PostgreSQL, Redis, sqlc |
 | GNU Make | — | Commandes du projet |
 
-goose est fourni par `go tool goose` (version fixée dans `go.mod`) et sqlc par
-l'image `sqlc/sqlc:1.31.1` : aucune installation globale n'est nécessaire.
+goose est exécuté via `go run …/goose@v3.30.2` et sqlc via l'image
+`sqlc/sqlc:1.31.1` : aucune installation globale n'est nécessaire.
 
 ## Démarrage rapide
 

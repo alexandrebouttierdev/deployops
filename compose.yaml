@@ -1,0 +1,43 @@
+# Services de développement local : PostgreSQL et Redis.
+# L'API et le Worker sont lancés sur la machine (make run-api / make run-worker).
+# Les ports sont liés à 127.0.0.1 uniquement. Identifiants de développement,
+# jamais utilisés en production.
+name: deployops-dev
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-deployops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-deployops}
+      POSTGRES_DB: ${POSTGRES_DB:-deployops}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      # Crée la base deployops_test utilisée par les tests d'intégration.
+      - ./scripts/dev/postgres-init.sql:/docker-entrypoint-initdb.d/10-test-database.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8.12.0-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:

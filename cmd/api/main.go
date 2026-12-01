@@ -14,7 +14,9 @@ import (
 	"deployops/internal/delivery/httpapi"
 	"deployops/internal/delivery/probe"
 	"deployops/internal/httpserver"
+	"deployops/internal/infrastructure/queue"
 	"deployops/internal/logging"
+	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/health"
 )
 
@@ -37,7 +39,31 @@ func run() error {
 	slog.SetDefault(logger)
 	logger.Info("starting deployops-api", "config", cfg)
 
-	healthSvc := health.NewService(cfg.Health.CheckTimeout)
+	pool, err := postgres.NewPool(ctx, postgres.Options{
+		URL:      cfg.Database.URL.Reveal(),
+		MaxConns: cfg.Database.MaxConns,
+	})
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	rdb := queue.NewRedisClient(queue.RedisOptions{
+		Addr:     cfg.Redis.Addr,
+		Username: cfg.Redis.Username,
+		Password: cfg.Redis.Password.Reveal(),
+		DB:       cfg.Redis.DB,
+	})
+	defer func() {
+		if err := rdb.Close(); err != nil {
+			logger.Warn("close redis client", "error", err)
+		}
+	}()
+
+	healthSvc := health.NewService(cfg.Health.CheckTimeout,
+		postgres.Checker{Pool: pool},
+		queue.Checker{Client: rdb},
+	)
 
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,

@@ -21,8 +21,14 @@ n'est pas imposé (« outil de migration SQL versionné »).
 
 ### Migrations : goose
 
-- Outil : [`pressly/goose`](https://github.com/pressly/goose) v3, version fixée
-  via la directive `tool` de `go.mod` (`go tool goose`).
+- Outil : [`pressly/goose`](https://github.com/pressly/goose) v3.30.2, exécuté
+  par `go run github.com/pressly/goose/v3/cmd/goose@v3.30.2` (version épinglée,
+  sommes de contrôle vérifiées par le proxy Go) avec les tags de build excluant
+  les pilotes autres que PostgreSQL. La directive `tool` de `go.mod` a été
+  écartée : elle ajoutait ~57 dépendances indirectes (pilotes ClickHouse,
+  MySQL, Vertica…) au module.
+- La bibliothèque goose est utilisée par les tests d'intégration ; les
+  migrations sont embarquées via `migrations.FS` (`embed`).
 - Un fichier SQL par migration, numérotation séquentielle
   (`00001_init_users_sessions.sql`), sections `-- +goose Up` / `-- +goose Down`.
 - Chaque migration fournit une section `Down` exploitable en développement et
@@ -63,6 +69,7 @@ repositories convertissent les modèles générés en entités du domaine.
 | tern | Bien intégré à pgx mais moins répandu ; écosystème plus restreint |
 | Atlas | Approche déclarative plus lourde ; certaines fonctions sous licence commerciale |
 | sqlc via `go tool` | Nécessite cgo et ajoute un grand nombre de dépendances indirectes à `go.mod` |
+| goose via `go tool` | Ajoute ~57 dépendances indirectes à `go.mod` pour des pilotes inutilisés |
 
 ## Conséquences
 

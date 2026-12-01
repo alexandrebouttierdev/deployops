@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,9 +22,11 @@ const Prefix = "DEPLOYOPS_"
 
 // Config is the complete process configuration.
 type Config struct {
-	Log    LogConfig
-	API    APIConfig
-	Health HealthConfig
+	Log      LogConfig
+	API      APIConfig
+	Health   HealthConfig
+	Database DatabaseConfig
+	Redis    RedisConfig
 }
 
 type LogConfig struct {
@@ -41,6 +44,19 @@ type APIConfig struct {
 	// TrustedProxies lists the IPs or CIDRs allowed to set X-Forwarded-For.
 	// Empty means no proxy is trusted and the TCP peer address is used.
 	TrustedProxies []string
+}
+
+type DatabaseConfig struct {
+	// URL is the PostgreSQL connection string (it contains credentials).
+	URL      Secret
+	MaxConns int32
+}
+
+type RedisConfig struct {
+	Addr     string
+	Username string
+	Password Secret
+	DB       int
 }
 
 type HealthConfig struct {
@@ -72,6 +88,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 
 	cfg.Health.CheckTimeout = l.duration("HEALTH_CHECK_TIMEOUT", 2*time.Second)
 
+	cfg.Database.URL = l.secret("DATABASE_URL", true)
+	cfg.Database.MaxConns = int32(l.int("DATABASE_MAX_CONNS", 10, 1, 1000))
+
+	cfg.Redis.Addr = l.addr("REDIS_ADDR", "127.0.0.1:6379")
+	cfg.Redis.Username = l.string("REDIS_USERNAME", "")
+	cfg.Redis.Password = l.secret("REDIS_PASSWORD", false)
+	cfg.Redis.DB = l.int("REDIS_DB", 0, 0, 15)
+
 	if err := errors.Join(l.errs...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration: %w", err)
 	}
@@ -86,6 +110,9 @@ func (c Config) LogValue() slog.Value {
 		slog.String("api_addr", c.API.Addr),
 		slog.Any("api_trusted_proxies", c.API.TrustedProxies),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
+		slog.Int("database_max_conns", int(c.Database.MaxConns)),
+		slog.String("redis_addr", c.Redis.Addr),
+		slog.Int("redis_db", c.Redis.DB),
 	)
 }
 
@@ -110,6 +137,47 @@ func (l *loader) string(name, def string) string {
 		return v
 	}
 	return def
+}
+
+func (l *loader) int(name string, def, minValue, maxValue int) int {
+	v, ok := l.raw(name)
+	if !ok {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < minValue || n > maxValue {
+		l.fail(name, "must be an integer between %d and %d, got %q", minValue, maxValue, v)
+		return def
+	}
+	return n
+}
+
+// secret reads NAME, or the content of the file named by NAME_FILE. Setting
+// both is an error. A trailing newline in the file is ignored.
+func (l *loader) secret(name string, required bool) Secret {
+	value, hasValue := l.raw(name)
+	path, hasFile := l.raw(name + "_FILE")
+	switch {
+	case hasValue && hasFile:
+		l.fail(name, "set either %s%s or %s%s_FILE, not both", Prefix, name, Prefix, name)
+		return ""
+	case hasFile:
+		content, err := os.ReadFile(path)
+		if err != nil {
+			l.fail(name+"_FILE", "cannot read secret file: %v", err)
+			return ""
+		}
+		value = strings.TrimRight(string(content), "\r\n")
+		if value == "" {
+			l.fail(name+"_FILE", "secret file %s is empty", path)
+		}
+		return Secret(value)
+	case hasValue:
+		return Secret(value)
+	case required:
+		l.fail(name, "is required (or %s%s_FILE)", Prefix, name)
+	}
+	return ""
 }
 
 func (l *loader) duration(name string, def time.Duration) time.Duration {
