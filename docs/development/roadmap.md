@@ -18,7 +18,7 @@ Légende : `[x]` fait · `[ ]` à faire
 | [x] Worker Asynq : démarrage, santé, arrêt propre | `curl` santé Worker ; arrêt SIGTERM propre |
 | [x] Frontend : Vite/React/TS strict, routes, client API, layout, pages provisoires | `pnpm lint`, `pnpm test`, `pnpm build` |
 | [x] Environnement de dev : `compose.yaml`, `.env.example`, `Makefile` | `make dev-up && make migrate-up && make test` |
-| [ ] CI GitHub Actions sans secrets | Pipeline verte sur `dev` |
+| [x] CI GitHub Actions sans secrets | Pipeline verte sur `dev` |
 
 ## Phase 1 — Fondations (fin)
 
