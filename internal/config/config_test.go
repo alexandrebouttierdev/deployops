@@ -162,3 +162,16 @@ func TestLogValueHidesSecrets(t *testing.T) {
 		t.Fatalf("configuration log leaks a secret: %s", buf.String())
 	}
 }
+
+func TestWorkerConfig(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"WORKER_CONCURRENCY": "8", "WORKER_HEALTH_ADDR": "0.0.0.0:9091"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Worker.Concurrency != 8 || cfg.Worker.HealthAddr != "0.0.0.0:9091" || cfg.Worker.ShutdownTimeout != 30*time.Second {
+		t.Errorf("worker = %+v", cfg.Worker)
+	}
+	if _, err := Load(env(map[string]string{"WORKER_CONCURRENCY": "0"})); err == nil {
+		t.Error("a concurrency of 0 must be rejected")
+	}
+}

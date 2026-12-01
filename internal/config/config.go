@@ -27,6 +27,7 @@ type Config struct {
 	Health   HealthConfig
 	Database DatabaseConfig
 	Redis    RedisConfig
+	Worker   WorkerConfig
 }
 
 type LogConfig struct {
@@ -57,6 +58,15 @@ type RedisConfig struct {
 	Username string
 	Password Secret
 	DB       int
+}
+
+type WorkerConfig struct {
+	// Concurrency is the maximum number of tasks processed simultaneously.
+	Concurrency int
+	// ShutdownTimeout bounds the wait for in-flight tasks on shutdown.
+	ShutdownTimeout time.Duration
+	// HealthAddr is the listen address of the Worker probe endpoints.
+	HealthAddr string
 }
 
 type HealthConfig struct {
@@ -96,6 +106,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Redis.Password = l.secret("REDIS_PASSWORD", false)
 	cfg.Redis.DB = l.int("REDIS_DB", 0, 0, 15)
 
+	cfg.Worker.Concurrency = l.int("WORKER_CONCURRENCY", 4, 1, 256)
+	cfg.Worker.ShutdownTimeout = l.duration("WORKER_SHUTDOWN_TIMEOUT", 30*time.Second)
+	cfg.Worker.HealthAddr = l.addr("WORKER_HEALTH_ADDR", "127.0.0.1:8081")
+
 	if err := errors.Join(l.errs...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration: %w", err)
 	}
@@ -113,6 +127,8 @@ func (c Config) LogValue() slog.Value {
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),
 		slog.String("redis_addr", c.Redis.Addr),
 		slog.Int("redis_db", c.Redis.DB),
+		slog.Int("worker_concurrency", c.Worker.Concurrency),
+		slog.String("worker_health_addr", c.Worker.HealthAddr),
 	)
 }
 
