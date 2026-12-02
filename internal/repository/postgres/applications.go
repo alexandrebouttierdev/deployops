@@ -213,6 +213,7 @@ func toApplication(row sqlcgen.ListApplicationsRow) application.Application {
 		Repository: application.Repository{
 			GitConnectionID: row.GitConnectionID, ExternalID: row.RepositoryExternalID,
 			FullName: row.RepositoryFullName, DefaultBranch: row.RepositoryDefaultBranch, WebURL: row.RepositoryWebUrl,
+			CloneURL: row.RepositoryCloneUrl,
 		},
 		BuildContext: row.BuildContext, DockerfilePath: row.DockerfilePath,
 		ContainerPort: int(row.ContainerPort), HealthCheckPath: row.HealthCheckPath,

@@ -7,7 +7,8 @@
 | Go | 1.26 | Backend |
 | Node.js | 22 LTS | Frontend |
 | pnpm | 10+ | Gestionnaire de paquets frontend |
-| Docker Engine + Compose v2 | récent | PostgreSQL, Redis, sqlc |
+| Docker Engine + plugins Compose v2 et buildx | récent | PostgreSQL, Redis, sqlc ; builds et déploiements du Worker |
+| git | 2.30+ | Récupération des sources par le Worker |
 | GNU Make | — | Commandes du projet |
 
 goose est exécuté via `go run …/goose@v3.30.2` et sqlc via l'image
@@ -19,6 +20,7 @@ goose est exécuté via `go run …/goose@v3.30.2` et sqlc via l'image
 make env                      # .env de développement + clé de chiffrement générée
 make dev-up                   # PostgreSQL + Redis
 make migrate-up               # applique les migrations
+make builder                  # démon BuildKit rootless non privilégié (ADR-008)
 make create-admin email=admin@example.com   # administrateur initial (mot de passe demandé)
 make run-api                  # terminal 1 — http://127.0.0.1:8080
 make run-worker               # terminal 2 — santé sur http://127.0.0.1:8081
@@ -50,6 +52,9 @@ curl -s http://127.0.0.1:8081/ready
 | `make vet` | `go vet` |
 | `make test` | Tests unitaires Go |
 | `make test-integration` | Tests d'intégration (PostgreSQL et Redis requis) |
+| `make builder` | Crée le démon BuildKit rootless et le builder buildx `deployops` |
+| `make test-docker` | Build isolé et Compose sur un Docker réel |
+| `make test-e2e` | Pipeline complet (PostgreSQL, Docker, builder) |
 | `make build` | Binaires `bin/deployops-api` et `bin/deployops-worker` |
 | `make web-install` | Installe les dépendances frontend (lockfile figé) |
 | `make web-lint` / `make web-typecheck` / `make web-test` / `make web-build` | Frontend |
@@ -89,15 +94,31 @@ deployops-api reencrypt                        # idempotent, relançable
 # une fois « en échec : 0 », vider DEPLOYOPS_ENCRYPTION_PREVIOUS_KEYS et redémarrer
 ```
 
+## Builds et déploiements (ADR-008, ADR-009)
+
+- `make builder` lance `deployops-buildkitd` (BuildKit rootless, **non
+  privilégié**, sans socket Docker, mémoire/CPU/PID limités) et l'enregistre
+  dans buildx sous le nom `deployops`. Derrière un proxy TLS d'entreprise :
+  `BUILDKIT_CA_FILE=/chemin/ca.pem make builder`.
+- Le Worker clone le commit exact dans `DEPLOYOPS_DATA_DIR/builds`, construit
+  avec ce builder, puis déploie `dop-<slug>-<environnement>` avec Docker
+  Compose. Les valeurs des variables passent par l'environnement de
+  `docker compose`, jamais par un fichier.
+- Les commandes externes ne reçoivent pas l'environnement du Worker (clé de
+  chiffrement), seulement une liste blanche (`PATH`, `DOCKER_*`, proxy).
+
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute trois jobs sans aucun secret externe :
+`.github/workflows/ci.yml` exécute quatre jobs sans aucun secret externe :
 
 - **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
   des conteneurs de service PostgreSQL et Redis (dont migrations
   up → down → up), CLI goose, `sqlc diff`, build des binaires.
 - **Frontend** : installation avec lockfile figé, ESLint, TypeScript, Vitest,
   build.
+- **Pipeline** : `make builder`, puis `make test-docker` et `make test-e2e`
+  (build d'un dépôt d'exemple, déploiement Compose, vérification HTTP,
+  redéploiement par digest, build en échec).
 - **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
   `recommended`, configuration dans `redocly.yaml`).
 

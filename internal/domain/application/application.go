@@ -65,6 +65,8 @@ type Repository struct {
 	FullName        string
 	DefaultBranch   string
 	WebURL          string
+	// CloneURL is the HTTPS URL used by builds (never shown with credentials).
+	CloneURL string
 }
 
 // EnvironmentConfig is the configuration of one environment.

@@ -48,6 +48,49 @@ type ApplicationEnvironment struct {
 	UpdatedAt     time.Time
 }
 
+type Deployment struct {
+	ID                 uuid.UUID
+	ApplicationID      uuid.UUID
+	Environment        string
+	Status             string
+	Trigger            string
+	TriggeredBy        uuid.NullUUID
+	WebhookDeliveryID  uuid.NullUUID
+	SourceDeploymentID uuid.NullUUID
+	Branch             string
+	CommitSha          string
+	CommitMessage      string
+	ImageRef           string
+	ImageDigest        string
+	Config             []byte
+	ComposeFile        string
+	ErrorSummary       string
+	QueuedAt           time.Time
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
+	CancelRequestedAt  *time.Time
+	UpdatedAt          time.Time
+}
+
+type DeploymentLog struct {
+	DeploymentID uuid.UUID
+	Seq          int32
+	Step         string
+	Stream       string
+	Line         string
+	CreatedAt    time.Time
+}
+
+type DeploymentStep struct {
+	DeploymentID uuid.UUID
+	Name         string
+	Position     int16
+	Status       string
+	StartedAt    *time.Time
+	EndedAt      *time.Time
+	ErrorSummary string
+}
+
 type GitConnection struct {
 	ID                uuid.UUID
 	Provider          string

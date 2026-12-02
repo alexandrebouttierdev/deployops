@@ -298,3 +298,28 @@ func TestSecretRotationInvalidatesOldSecret(t *testing.T) {
 		t.Fatalf("info = %+v, %v", info, err)
 	}
 }
+
+type recordingDeployer struct{ got []webhook.Delivery }
+
+func (r *recordingDeployer) FromDelivery(_ context.Context, d webhook.Delivery) error {
+	r.got = append(r.got, d)
+	return nil
+}
+
+func TestProcessCreatesDeployments(t *testing.T) {
+	f := newFixture(t, git.GitHub)
+	dep := &recordingDeployer{}
+	f.svc.WithDeployer(dep)
+	res, err := f.svc.Receive(context.Background(), f.githubPush("p-1", "refs/heads/main"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.svc.Process(context.Background(), res.DeliveryID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(dep.got) != 1 || dep.got[0].Environments[0] != "production" || dep.got[0].CommitSHA != "6dcb09b5" {
+		t.Fatalf("deployer calls = %+v (a processed delivery is not processed again)", dep.got)
+	}
+}

@@ -136,7 +136,7 @@ const getApplication = `-- name: GetApplication :one
 SELECT a.id, a.slug, a.name, a.description, a.repository_id, a.build_context, a.dockerfile_path, a.container_port, a.health_check_path, a.created_by, a.created_at, a.updated_at, a.encrypted_webhook_secret, a.webhook_secret_updated_at,
        r.git_connection_id, r.external_id AS repository_external_id,
        r.full_name AS repository_full_name, r.default_branch AS repository_default_branch,
-       r.web_url AS repository_web_url
+       r.web_url AS repository_web_url, r.clone_url AS repository_clone_url
 FROM applications a
 JOIN repositories r ON r.id = a.repository_id
 WHERE a.id = $1
@@ -162,6 +162,7 @@ type GetApplicationRow struct {
 	RepositoryFullName      string
 	RepositoryDefaultBranch string
 	RepositoryWebUrl        string
+	RepositoryCloneUrl      string
 }
 
 func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicationRow, error) {
@@ -187,6 +188,7 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 		&i.RepositoryFullName,
 		&i.RepositoryDefaultBranch,
 		&i.RepositoryWebUrl,
+		&i.RepositoryCloneUrl,
 	)
 	return i, err
 }
@@ -229,7 +231,7 @@ const listApplications = `-- name: ListApplications :many
 SELECT a.id, a.slug, a.name, a.description, a.repository_id, a.build_context, a.dockerfile_path, a.container_port, a.health_check_path, a.created_by, a.created_at, a.updated_at, a.encrypted_webhook_secret, a.webhook_secret_updated_at,
        r.git_connection_id, r.external_id AS repository_external_id,
        r.full_name AS repository_full_name, r.default_branch AS repository_default_branch,
-       r.web_url AS repository_web_url
+       r.web_url AS repository_web_url, r.clone_url AS repository_clone_url
 FROM applications a
 JOIN repositories r ON r.id = a.repository_id
 WHERE $1::text = ''
@@ -265,6 +267,7 @@ type ListApplicationsRow struct {
 	RepositoryFullName      string
 	RepositoryDefaultBranch string
 	RepositoryWebUrl        string
+	RepositoryCloneUrl      string
 }
 
 func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsParams) ([]ListApplicationsRow, error) {
@@ -296,6 +299,7 @@ func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsPara
 			&i.RepositoryFullName,
 			&i.RepositoryDefaultBranch,
 			&i.RepositoryWebUrl,
+			&i.RepositoryCloneUrl,
 		); err != nil {
 			return nil, err
 		}

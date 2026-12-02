@@ -43,6 +43,8 @@ type Provider interface {
 	GetRepository(ctx context.Context, id string) (git.Repository, error)
 	ListBranches(ctx context.Context, repoID string, p git.PageRequest) (git.Page[git.Branch], error)
 	GetCommit(ctx context.Context, repoID, ref string) (git.Commit, error)
+	// CloneCredentials returns the HTTPS basic-auth pair to fetch sources.
+	CloneCredentials() (username string, password git.Token)
 }
 
 // ProviderFactory builds a provider client.

@@ -14,7 +14,20 @@ import (
 	"deployops/internal/repository/postgres/sqlcgen"
 )
 
-const pgForeignKeyViolation = "23503"
+// PostgreSQL error codes. A delete blocked by an ON DELETE RESTRICT foreign
+// key reports restrict_violation (23001) on recent versions and
+// foreign_key_violation (23503) on older ones: both mean "still referenced".
+const (
+	pgForeignKeyViolation = "23503"
+	pgRestrictViolation   = "23001"
+)
+
+// isStillReferenced reports whether a delete failed because rows still
+// reference the deleted one.
+func isStillReferenced(err error) bool {
+	code := pgErrCode(err)
+	return code == pgForeignKeyViolation || code == pgRestrictViolation
+}
 
 // GitConnections persists Git connections and selected repositories.
 type GitConnections struct {
@@ -108,7 +121,7 @@ func (r *GitConnections) RecordVerification(ctx context.Context, id uuid.UUID, s
 func (r *GitConnections) DeleteConnection(ctx context.Context, id uuid.UUID) error {
 	n, err := r.q.DeleteGitConnection(ctx, id)
 	switch {
-	case pgErrCode(err) == pgForeignKeyViolation:
+	case isStillReferenced(err):
 		return git.ErrConnectionInUse
 	case err != nil:
 		return fmt.Errorf("delete git connection: %w", err)

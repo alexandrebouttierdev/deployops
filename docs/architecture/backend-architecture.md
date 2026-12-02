@@ -24,6 +24,7 @@ internal/
     envvar/              Variables d'environnement
     webhook/             Signatures et lecture des livraisons de webhooks
     secret/              Valeurs chiffrées (rotation)
+    deployment/          Déploiements, étapes, machine à états
   usecase/               Cas d'usage ; définissent les interfaces dont ils ont besoin
     health/              Disponibilité des dépendances
     auth/                Connexion, authentification, déconnexion, purge, administrateur initial
@@ -32,6 +33,7 @@ internal/
     envvars/             Variables et secrets
     webhooks/            Réception, déduplication, mise en file
     rotation/            Rechiffrement après rotation de clé
+    pipeline/            Déclencheurs, exécution, annulation, réconciliation, rétention
   delivery/
     httpapi/             Gin : routeur, middlewares, DTO, traduction des erreurs
     probe/               Handlers /health et /ready (net/http), réutilisés par l'API et le Worker
@@ -45,6 +47,10 @@ internal/
     password/            Hash Argon2id (format PHC)
     encryption/          Keyring AES-256-GCM (ADR-005)
     gitprovider/         Clients REST GitHub et GitLab
+    cmdexec/             Exécution de commandes (environnement en liste blanche)
+    gitsource/           Récupération d'un commit (git CLI)
+    docker/              Build buildx, génération et exécution Compose, images
+    httpprobe/           Vérification HTTP des conteneurs
     ratelimit/           Seaux à jetons en mémoire par clé
 migrations/              Migrations SQL goose versionnées
 queries/                 Requêtes SQL source de sqlc

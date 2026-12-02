@@ -1,8 +1,7 @@
 # ADR-003 — Tâches d'arrière-plan
 
-- **Statut :** Accepté (socle). La stratégie de mise en file et de
-  réconciliation (section « Modèle d'exécution ») est **proposée** et sera
-  confirmée lors de l'implémentation du pipeline (phase 3).
+- **Statut :** Accepté. Le modèle d'exécution est confirmé et précisé pour
+  les déploiements par [ADR-009](ADR-009-deployment-pipeline.md).
 - **Date :** 2026-12-01
 - **Références :** spécification §2, §4.1, §11.3, §16, §17, §26.8
 
@@ -27,7 +26,7 @@ bornés et délais d'exécution, et fait de PostgreSQL la source de vérité.
   dédiée (§17).
 - Les logs Asynq sont redirigés vers `slog`.
 
-### Modèle d'exécution (proposé, phase 3)
+### Modèle d'exécution
 
 1. **Persister d'abord** : l'API crée la ligne (par exemple `deployments`,
    état `queued`) dans PostgreSQL et valide la transaction.

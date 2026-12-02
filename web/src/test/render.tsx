@@ -45,6 +45,8 @@ export const adminUser: CurrentUser = {
   permissions: [
     "applications:read",
     "applications:write",
+    "deployments:read",
+    "deployments:trigger",
     "git_connections:read",
     "git_connections:manage",
     "settings:manage",

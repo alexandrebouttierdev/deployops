@@ -24,6 +24,7 @@ type Dependencies struct {
 	GitConnections GitConnectionService
 	Applications   ApplicationService
 	EnvVars        EnvVarService
+	Deployments    DeploymentService
 	Webhooks       WebhookService
 	// WebhookLimiter throttles webhook deliveries per client IP.
 	WebhookLimiter Limiter
@@ -112,6 +113,16 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	if hooks != nil {
 		authed.GET("/applications/:id/webhook", hooks.info)
 		authed.POST("/applications/:id/webhook/secret", hooks.rotateSecret)
+	}
+
+	if deps.Deployments != nil {
+		d := &deploymentHandlers{svc: deps.Deployments, logger: deps.Logger}
+		authed.GET("/applications/:id/deployments", d.list)
+		authed.POST("/applications/:id/environments/:environment/deployments", d.deploy)
+		authed.GET("/deployments/:id", d.get)
+		authed.GET("/deployments/:id/logs", d.logs)
+		authed.POST("/deployments/:id/cancel", d.cancel)
+		authed.POST("/deployments/:id/redeploy", d.redeploy)
 	}
 
 	if deps.EnvVars != nil {
