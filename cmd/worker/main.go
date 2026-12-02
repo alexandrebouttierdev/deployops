@@ -12,14 +12,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hibiken/asynq"
-
 	"deployops/internal/config"
 	"deployops/internal/delivery/probe"
+	"deployops/internal/delivery/tasks"
+	"deployops/internal/domain/session"
 	"deployops/internal/httpserver"
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/logging"
 	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
 )
 
@@ -81,11 +82,24 @@ func run() error {
 		ShutdownTimeout: cfg.Worker.ShutdownTimeout,
 	}, logger)
 
-	// Task handlers are registered here as modules are implemented.
-	mux := asynq.NewServeMux()
+	// The Worker never signs users in: no hasher or rate limiter needed.
+	authSvc := auth.NewService(postgres.NewUsers(pool), postgres.NewSessions(pool), nil,
+		logger.With("component", "auth"),
+		auth.Options{Policy: session.Policy{TTL: cfg.Auth.SessionTTL, IdleTimeout: cfg.Auth.SessionIdleTimeout}})
 
+	mux := tasks.NewMux(tasks.Dependencies{Logger: logger, Sessions: authSvc})
 	if err := taskSrv.Start(mux); err != nil {
 		return fmt.Errorf("start task server: %w", err)
+	}
+
+	scheduler, err := queue.NewScheduler(rdb, logger, tasks.Periodic()...)
+	if err != nil {
+		taskSrv.Shutdown()
+		return fmt.Errorf("register periodic tasks: %w", err)
+	}
+	if err := scheduler.Start(); err != nil {
+		taskSrv.Shutdown()
+		return fmt.Errorf("start scheduler: %w", err)
 	}
 
 	probeErr := make(chan error, 1)
@@ -95,11 +109,13 @@ func run() error {
 	case <-ctx.Done():
 	case err := <-probeErr:
 		// The probe server failed (for example, address in use): stop tasks too.
+		scheduler.Shutdown()
 		taskSrv.Shutdown()
 		return err
 	}
 
 	logger.Info("task server shutting down", "timeout", cfg.Worker.ShutdownTimeout.String())
+	scheduler.Shutdown()
 	taskSrv.Shutdown()
 	logger.Info("task server stopped")
 	return <-probeErr

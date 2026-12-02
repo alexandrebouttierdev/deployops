@@ -102,6 +102,18 @@ func TestLoginFailuresAreIndistinguishable(t *testing.T) {
 	}
 }
 
+func TestWarmPreparesDummyHash(t *testing.T) {
+	f := newFixture(t)
+	if err := f.svc.Warm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	hashes := f.hasher.hashes
+	_, _ = f.svc.Login(context.Background(), LoginInput{Email: "nobody@example.com", Password: "x"})
+	if f.hasher.hashes != hashes {
+		t.Fatal("after Warm, an unknown email must cost a verification only")
+	}
+}
+
 func TestLoginValidation(t *testing.T) {
 	f := newFixture(t)
 	cases := map[string]struct {

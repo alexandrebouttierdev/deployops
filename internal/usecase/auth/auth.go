@@ -200,9 +200,14 @@ func validateLoginInput(in LoginInput) error {
 	return nil
 }
 
-// burnVerification spends the time of a real verification so that response
-// times do not reveal whether an account exists.
-func (s *Service) burnVerification(ctx context.Context, password string) error {
+// Warm computes the dummy hash used for unknown emails ahead of the first
+// sign-in, so that even the first failed attempt has the usual duration.
+func (s *Service) Warm(ctx context.Context) error {
+	s.prepareDummy(ctx)
+	return s.dummyErr
+}
+
+func (s *Service) prepareDummy(ctx context.Context) {
 	s.dummyOnce.Do(func() {
 		var seed [16]byte
 		if _, err := io.ReadFull(s.opts.Random, seed[:]); err != nil {
@@ -211,6 +216,12 @@ func (s *Service) burnVerification(ctx context.Context, password string) error {
 		}
 		s.dummyHash, s.dummyErr = s.hasher.Hash(ctx, fmt.Sprintf("%x", seed))
 	})
+}
+
+// burnVerification spends the time of a real verification so that response
+// times do not reveal whether an account exists.
+func (s *Service) burnVerification(ctx context.Context, password string) error {
+	s.prepareDummy(ctx)
 	if s.dummyErr != nil {
 		return fmt.Errorf("dummy hash: %w", s.dummyErr)
 	}

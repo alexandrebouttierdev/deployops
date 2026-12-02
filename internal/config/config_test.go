@@ -175,3 +175,59 @@ func TestWorkerConfig(t *testing.T) {
 		t.Error("a concurrency of 0 must be rejected")
 	}
 }
+
+func TestAuthDefaults(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := cfg.Auth
+	if a.SessionTTL != 7*24*time.Hour || a.SessionIdleTimeout != 12*time.Hour || !a.CookieSecure || a.HashConcurrency != 2 {
+		t.Fatalf("auth defaults = %+v", a)
+	}
+	if cfg.PublicURL != "" || cfg.PublicOrigin() != "" || cfg.API.TrustedOrigins != nil {
+		t.Fatalf("no origin must be trusted by default: %q %v", cfg.PublicURL, cfg.API.TrustedOrigins)
+	}
+}
+
+func TestAuthOverrides(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"SESSION_TTL":           "24h",
+		"SESSION_IDLE_TIMEOUT":  "30m",
+		"SESSION_COOKIE_SECURE": "false",
+		"AUTH_HASH_CONCURRENCY": "4",
+		"PUBLIC_URL":            "https://Deploy.Example.com:8443/console/",
+		"API_TRUSTED_ORIGINS":   "https://admin.example.com, http://127.0.0.1:5173/",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.SessionTTL != 24*time.Hour || cfg.Auth.SessionIdleTimeout != 30*time.Minute || cfg.Auth.CookieSecure || cfg.Auth.HashConcurrency != 4 {
+		t.Fatalf("auth = %+v", cfg.Auth)
+	}
+	if cfg.PublicURL != "https://Deploy.Example.com:8443/console" || cfg.PublicOrigin() != "https://deploy.example.com:8443" {
+		t.Fatalf("public url = %q, origin %q", cfg.PublicURL, cfg.PublicOrigin())
+	}
+	if got := strings.Join(cfg.API.TrustedOrigins, "|"); got != "https://admin.example.com|http://127.0.0.1:5173" {
+		t.Fatalf("TrustedOrigins = %q", got)
+	}
+}
+
+func TestAuthValidation(t *testing.T) {
+	cases := map[string]map[string]string{
+		"SESSION_IDLE_TIMEOUT":  {"SESSION_TTL": "1h", "SESSION_IDLE_TIMEOUT": "2h"},
+		"SESSION_TTL":           {"SESSION_TTL": "30s", "SESSION_IDLE_TIMEOUT": "10s"},
+		"SESSION_COOKIE_SECURE": {"SESSION_COOKIE_SECURE": "maybe"},
+		"AUTH_HASH_CONCURRENCY": {"AUTH_HASH_CONCURRENCY": "0"},
+		"PUBLIC_URL":            {"PUBLIC_URL": "deploy.example.com"},
+		"API_TRUSTED_ORIGINS":   {"API_TRUSTED_ORIGINS": "https://ok.example.com, https://x.example.com/path"},
+	}
+	for name, vars := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(env(vars))
+			if err == nil || !strings.Contains(err.Error(), Prefix+name) {
+				t.Fatalf("error = %v, want one about %s", err, name)
+			}
+		})
+	}
+}

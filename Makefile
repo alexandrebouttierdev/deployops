@@ -97,6 +97,11 @@ run-api: ## Lance l'API en local
 run-worker: ## Lance le Worker en local
 	$(GO) run ./cmd/worker
 
+.PHONY: create-admin
+create-admin: require-db ## Crée l'administrateur initial : make create-admin email=admin@example.com
+	@test -n "$(email)" || { echo "usage : make create-admin email=admin@example.com" >&2; exit 1; }
+	$(GO) run ./cmd/api create-admin --email "$(email)"
+
 ## ---------------------------------------------------------------- Frontend
 
 .PHONY: web-install web-dev web-lint web-typecheck web-test web-build

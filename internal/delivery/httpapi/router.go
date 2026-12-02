@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,8 +18,15 @@ import (
 type Dependencies struct {
 	Logger *slog.Logger
 	Probe  *probe.Handler
+	Auth   AuthService
+	Cookie CookieConfig
 	// TrustedProxies lists the IPs/CIDRs allowed to set forwarding headers.
 	TrustedProxies []string
+	// TrustedOrigins lists the browser origins, besides the API's own, that
+	// may send state-changing requests.
+	TrustedOrigins []string
+	// Now defaults to time.Now.
+	Now func() time.Time
 }
 
 // NewRouter assembles the HTTP handler of the API.
@@ -31,10 +39,34 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		return nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 
+	if deps.Auth == nil {
+		return nil, fmt.Errorf("router: auth service is required")
+	}
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+
+	cop := http.NewCrossOriginProtection()
+	for _, origin := range deps.TrustedOrigins {
+		if err := cop.AddTrustedOrigin(origin); err != nil {
+			return nil, fmt.Errorf("trusted origin %q: %w", origin, err)
+		}
+	}
+
 	r.Use(requestID(), accessLog(deps.Logger), recovery(deps.Logger))
 
 	r.GET("/health", gin.WrapF(deps.Probe.Liveness))
 	r.GET("/ready", gin.WrapF(deps.Probe.Readiness))
+
+	authH := &authHandlers{svc: deps.Auth, cookie: deps.Cookie, logger: deps.Logger, now: deps.Now}
+
+	v1 := r.Group("/api/v1", apiGuard(cop))
+	v1.POST("/auth/login", authH.login)
+	v1.POST("/auth/logout", authH.logout)
+
+	// Routes below require an authenticated session.
+	authed := v1.Group("", authH.requireSession)
+	authed.GET("/auth/me", authH.me)
 
 	r.NoRoute(func(c *gin.Context) {
 		abortWithError(c, http.StatusNotFound, CodeNotFound, "Ressource introuvable.", nil)

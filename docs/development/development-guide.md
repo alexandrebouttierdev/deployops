@@ -19,6 +19,7 @@ goose est exécuté via `go run …/goose@v3.30.2` et sqlc via l'image
 cp .env.example .env          # valeurs de développement, aucun secret réel
 make dev-up                   # PostgreSQL + Redis
 make migrate-up               # applique les migrations
+make create-admin email=admin@example.com   # administrateur initial (mot de passe demandé)
 make run-api                  # terminal 1 — http://127.0.0.1:8080
 make run-worker               # terminal 2 — santé sur http://127.0.0.1:8081
 make web-install && make web-dev   # terminal 3 — http://127.0.0.1:5173
@@ -42,6 +43,7 @@ curl -s http://127.0.0.1:8081/ready
 | `make dev-reset` | Arrête les services et **supprime** leurs volumes |
 | `make migrate-up` / `make migrate-down` / `make migrate-status` | Migrations goose |
 | `make migrate-create name=xxx` | Crée une migration SQL séquentielle |
+| `make create-admin email=xxx` | Crée l'administrateur initial (mot de passe saisi sans écho) |
 | `make sqlc` | Régénère le code sqlc |
 | `make sqlc-check` | Vérifie que le code généré est à jour |
 | `make fmt` / `make fmt-check` | Formatage Go |
@@ -52,6 +54,23 @@ curl -s http://127.0.0.1:8081/ready
 | `make web-install` | Installe les dépendances frontend (lockfile figé) |
 | `make web-lint` / `make web-typecheck` / `make web-test` / `make web-build` | Frontend |
 | `make check` | Toutes les vérifications exécutées par la CI |
+
+## Administrateur initial
+
+La sous-commande `deployops-api create-admin --email <email>` crée le premier
+compte `administrator`. Le mot de passe (12 à 128 caractères) est lu sur
+l'entrée standard : saisi deux fois sans écho dans un terminal, ou première
+ligne d'un tube. Il ne transite jamais par les arguments ni l'environnement.
+
+```bash
+make create-admin email=admin@example.com
+# ou, depuis un fichier secret :
+deployops-api create-admin --email admin@example.com < /run/secrets/admin_password
+```
+
+La commande échoue si un administrateur existe déjà. En développement HTTP
+local, `DEPLOYOPS_SESSION_COOKIE_SECURE=false` (valeur de `.env.example`) est
+nécessaire pour que le navigateur renvoie le cookie de session.
 
 ## Intégration continue
 

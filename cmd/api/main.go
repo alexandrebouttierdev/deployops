@@ -9,19 +9,48 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"deployops/internal/config"
 	"deployops/internal/delivery/httpapi"
 	"deployops/internal/delivery/probe"
+	"deployops/internal/domain/session"
 	"deployops/internal/httpserver"
+	"deployops/internal/infrastructure/password"
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/infrastructure/ratelimit"
 	"deployops/internal/logging"
 	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
 )
 
+// Sign-in throttling (ADR-004).
+const (
+	loginIPBurst    = 10
+	loginIPEvery    = 6 * time.Second
+	loginEmailBurst = 5
+	loginEmailEvery = 12 * time.Second
+)
+
+const usage = `Usage:
+  deployops-api                          start the API server
+  deployops-api create-admin --email E   create the initial administrator
+                                         (password read from standard input)
+`
+
 func main() {
-	if err := run(); err != nil {
+	var err error
+	switch {
+	case len(os.Args) > 1 && os.Args[1] == "create-admin":
+		err = runCreateAdmin(os.Args[2:], os.Stdin, os.Stderr)
+	case len(os.Args) > 1:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	default:
+		err = run()
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "deployops-api:", err)
 		os.Exit(1)
 	}
@@ -65,10 +94,33 @@ func run() error {
 		queue.Checker{Client: rdb},
 	)
 
+	authSvc := auth.NewService(
+		postgres.NewUsers(pool),
+		postgres.NewSessions(pool),
+		password.NewHasher(password.DefaultParams, cfg.Auth.HashConcurrency),
+		logger.With("component", "auth"),
+		auth.Options{
+			Policy:       session.Policy{TTL: cfg.Auth.SessionTTL, IdleTimeout: cfg.Auth.SessionIdleTimeout},
+			IPLimiter:    ratelimit.New(loginIPBurst, loginIPEvery),
+			EmailLimiter: ratelimit.New(loginEmailBurst, loginEmailEvery),
+		},
+	)
+
+	if err := authSvc.Warm(ctx); err != nil {
+		return fmt.Errorf("prepare authentication: %w", err)
+	}
+
+	origins := cfg.API.TrustedOrigins
+	if o := cfg.PublicOrigin(); o != "" {
+		origins = append(origins, o)
+	}
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,
 		Probe:          probe.NewHandler(healthSvc, logger),
+		Auth:           authSvc,
+		Cookie:         httpapi.CookieConfig{Secure: cfg.Auth.CookieSecure},
 		TrustedProxies: cfg.API.TrustedProxies,
+		TrustedOrigins: origins,
 	})
 	if err != nil {
 		return err
