@@ -33,6 +33,9 @@ const (
 	loginIPEvery    = 6 * time.Second
 	loginEmailBurst = 5
 	loginEmailEvery = 12 * time.Second
+	// Webhook deliveries per client IP: bursts of pushes, then 1 per second.
+	webhookBurst = 60
+	webhookEvery = time.Second
 )
 
 const usage = `Usage:
@@ -132,6 +135,12 @@ func run() error {
 		origins = append(origins, o)
 	}
 	gitConnections := wiring.GitConnections(cfg, pool, keys, logger)
+	tasks := queue.NewClient(rdb)
+	defer func() {
+		if err := tasks.Close(); err != nil {
+			logger.Warn("close task client", "error", err)
+		}
+	}()
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,
 		Probe:          probe.NewHandler(healthSvc, logger),
@@ -140,6 +149,9 @@ func run() error {
 		GitConnections: gitConnections,
 		Applications:   wiring.Applications(pool, gitConnections, logger),
 		EnvVars:        wiring.EnvVars(pool, keys, logger),
+		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),
+		WebhookLimiter: ratelimit.New(webhookBurst, webhookEvery),
+		PublicURL:      cfg.PublicURL,
 		TrustedProxies: cfg.API.TrustedProxies,
 		TrustedOrigins: origins,
 	})

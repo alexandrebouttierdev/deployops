@@ -16,6 +16,7 @@ import (
 	"deployops/internal/usecase/apps"
 	"deployops/internal/usecase/envvars"
 	"deployops/internal/usecase/gitconn"
+	"deployops/internal/usecase/webhooks"
 )
 
 // Keyring builds the encryption keyring (ADR-005).
@@ -45,4 +46,10 @@ func Applications(pool *pgxpool.Pool, gitConnections *gitconn.Service, logger *s
 // EnvVars builds the environment variable use case.
 func EnvVars(pool *pgxpool.Pool, keys *encryption.Keyring, logger *slog.Logger) *envvars.Service {
 	return envvars.NewService(postgres.NewEnvVars(pool), keys, logger.With("component", "envvars"), nil)
+}
+
+// Webhooks builds the webhook use case. queue may be nil in the Worker,
+// which only processes deliveries.
+func Webhooks(pool *pgxpool.Pool, queue webhooks.Enqueuer, keys *encryption.Keyring, logger *slog.Logger) *webhooks.Service {
+	return webhooks.NewService(postgres.NewWebhooks(pool), queue, keys, logger.With("component", "webhooks"), nil)
 }

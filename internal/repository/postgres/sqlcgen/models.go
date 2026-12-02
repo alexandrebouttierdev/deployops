@@ -11,18 +11,20 @@ import (
 )
 
 type Application struct {
-	ID              uuid.UUID
-	Slug            string
-	Name            string
-	Description     string
-	RepositoryID    uuid.UUID
-	BuildContext    string
-	DockerfilePath  string
-	ContainerPort   int32
-	HealthCheckPath string
-	CreatedBy       uuid.NullUUID
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID                     uuid.UUID
+	Slug                   string
+	Name                   string
+	Description            string
+	RepositoryID           uuid.UUID
+	BuildContext           string
+	DockerfilePath         string
+	ContainerPort          int32
+	HealthCheckPath        string
+	CreatedBy              uuid.NullUUID
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	EncryptedWebhookSecret []byte
+	WebhookSecretUpdatedAt *time.Time
 }
 
 type ApplicationEnvVar struct {
@@ -93,4 +95,19 @@ type User struct {
 	Role         string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type WebhookDelivery struct {
+	ID            uuid.UUID
+	ApplicationID uuid.UUID
+	Provider      string
+	DeliveryID    string
+	Event         string
+	Ref           string
+	CommitSha     string
+	Status        string
+	Reason        string
+	Environments  []string
+	ReceivedAt    time.Time
+	ProcessedAt   *time.Time
 }

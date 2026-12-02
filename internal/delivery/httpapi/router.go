@@ -24,6 +24,11 @@ type Dependencies struct {
 	GitConnections GitConnectionService
 	Applications   ApplicationService
 	EnvVars        EnvVarService
+	Webhooks       WebhookService
+	// WebhookLimiter throttles webhook deliveries per client IP.
+	WebhookLimiter Limiter
+	// PublicURL is the external URL of DeployOps, used to show webhook URLs.
+	PublicURL string
 	// TrustedProxies lists the IPs/CIDRs allowed to set forwarding headers.
 	TrustedProxies []string
 	// TrustedOrigins lists the browser origins, besides the API's own, that
@@ -64,6 +69,14 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 
 	authH := &authHandlers{svc: deps.Auth, cookie: deps.Cookie, logger: deps.Logger, now: deps.Now}
 
+	// Provider webhooks: authenticated by signature, outside sessions and
+	// the browser CSRF guard.
+	var hooks *webhookHandlers
+	if deps.Webhooks != nil {
+		hooks = &webhookHandlers{svc: deps.Webhooks, limiter: deps.WebhookLimiter, publicURL: deps.PublicURL, logger: deps.Logger}
+		r.POST("/api/v1/webhooks/:provider/:id", hooks.receive)
+	}
+
 	v1 := r.Group("/api/v1", apiGuard(cop))
 	v1.POST("/auth/login", authH.login)
 	v1.POST("/auth/logout", authH.logout)
@@ -94,6 +107,11 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.DELETE("/applications/:id", a.remove)
 		authed.PUT("/applications/:id/environments/:environment", a.putEnvironment)
 		authed.DELETE("/applications/:id/environments/:environment", a.deleteEnvironment)
+	}
+
+	if hooks != nil {
+		authed.GET("/applications/:id/webhook", hooks.info)
+		authed.POST("/applications/:id/webhook/secret", hooks.rotateSecret)
 	}
 
 	if deps.EnvVars != nil {

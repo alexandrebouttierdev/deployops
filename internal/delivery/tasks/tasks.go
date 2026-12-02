@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 
 	"deployops/internal/infrastructure/queue"
@@ -30,11 +31,17 @@ type GitVerifier interface {
 	VerifyAll(ctx context.Context) (invalid int, err error)
 }
 
+// DeliveryProcessor handles a recorded webhook delivery.
+type DeliveryProcessor interface {
+	Process(ctx context.Context, id uuid.UUID) error
+}
+
 // Dependencies are the use cases the Worker executes.
 type Dependencies struct {
 	Logger   *slog.Logger
 	Sessions SessionPurger
 	Git      GitVerifier
+	Webhooks DeliveryProcessor
 }
 
 // NewMux registers the task handlers.
@@ -56,6 +63,13 @@ func NewMux(deps Dependencies) *asynq.ServeMux {
 			return fmt.Errorf("verify git connections: %w", err)
 		}
 		return nil
+	})
+	mux.HandleFunc(queue.TypeWebhookDelivery, func(ctx context.Context, t *asynq.Task) error {
+		id, err := queue.DeliveryID(t)
+		if err != nil {
+			return err
+		}
+		return deps.Webhooks.Process(ctx, id)
 	})
 	return mux
 }

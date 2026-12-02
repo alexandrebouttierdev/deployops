@@ -43,7 +43,7 @@ INSERT INTO applications (
     slug, name, description, repository_id, build_context, dockerfile_path,
     container_port, health_check_path, created_by
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, slug, name, description, repository_id, build_context, dockerfile_path, container_port, health_check_path, created_by, created_at, updated_at
+RETURNING id, slug, name, description, repository_id, build_context, dockerfile_path, container_port, health_check_path, created_by, created_at, updated_at, encrypted_webhook_secret, webhook_secret_updated_at
 `
 
 type CreateApplicationParams struct {
@@ -84,6 +84,8 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EncryptedWebhookSecret,
+		&i.WebhookSecretUpdatedAt,
 	)
 	return i, err
 }
@@ -131,7 +133,7 @@ func (q *Queries) DeleteRepositoryIfUnused(ctx context.Context, id uuid.UUID) er
 }
 
 const getApplication = `-- name: GetApplication :one
-SELECT a.id, a.slug, a.name, a.description, a.repository_id, a.build_context, a.dockerfile_path, a.container_port, a.health_check_path, a.created_by, a.created_at, a.updated_at,
+SELECT a.id, a.slug, a.name, a.description, a.repository_id, a.build_context, a.dockerfile_path, a.container_port, a.health_check_path, a.created_by, a.created_at, a.updated_at, a.encrypted_webhook_secret, a.webhook_secret_updated_at,
        r.git_connection_id, r.external_id AS repository_external_id,
        r.full_name AS repository_full_name, r.default_branch AS repository_default_branch,
        r.web_url AS repository_web_url
@@ -153,6 +155,8 @@ type GetApplicationRow struct {
 	CreatedBy               uuid.NullUUID
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
+	EncryptedWebhookSecret  []byte
+	WebhookSecretUpdatedAt  *time.Time
 	GitConnectionID         uuid.UUID
 	RepositoryExternalID    string
 	RepositoryFullName      string
@@ -176,6 +180,8 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EncryptedWebhookSecret,
+		&i.WebhookSecretUpdatedAt,
 		&i.GitConnectionID,
 		&i.RepositoryExternalID,
 		&i.RepositoryFullName,
@@ -220,7 +226,7 @@ func (q *Queries) ListApplicationEnvironments(ctx context.Context, applicationId
 }
 
 const listApplications = `-- name: ListApplications :many
-SELECT a.id, a.slug, a.name, a.description, a.repository_id, a.build_context, a.dockerfile_path, a.container_port, a.health_check_path, a.created_by, a.created_at, a.updated_at,
+SELECT a.id, a.slug, a.name, a.description, a.repository_id, a.build_context, a.dockerfile_path, a.container_port, a.health_check_path, a.created_by, a.created_at, a.updated_at, a.encrypted_webhook_secret, a.webhook_secret_updated_at,
        r.git_connection_id, r.external_id AS repository_external_id,
        r.full_name AS repository_full_name, r.default_branch AS repository_default_branch,
        r.web_url AS repository_web_url
@@ -252,6 +258,8 @@ type ListApplicationsRow struct {
 	CreatedBy               uuid.NullUUID
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
+	EncryptedWebhookSecret  []byte
+	WebhookSecretUpdatedAt  *time.Time
 	GitConnectionID         uuid.UUID
 	RepositoryExternalID    string
 	RepositoryFullName      string
@@ -281,6 +289,8 @@ func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsPara
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EncryptedWebhookSecret,
+			&i.WebhookSecretUpdatedAt,
 			&i.GitConnectionID,
 			&i.RepositoryExternalID,
 			&i.RepositoryFullName,

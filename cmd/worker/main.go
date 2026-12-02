@@ -97,6 +97,7 @@ func run() error {
 		Logger:   logger,
 		Sessions: authSvc,
 		Git:      wiring.GitConnections(cfg, pool, keys, logger),
+		Webhooks: wiring.Webhooks(pool, nil, keys, logger),
 	})
 	if err := taskSrv.Start(mux); err != nil {
 		return fmt.Errorf("start task server: %w", err)

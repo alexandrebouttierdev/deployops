@@ -10,6 +10,7 @@ import (
 	"deployops/internal/domain/envvar"
 	"deployops/internal/domain/git"
 	"deployops/internal/domain/secret"
+	"deployops/internal/domain/webhook"
 	"deployops/internal/repository/postgres/sqlcgen"
 )
 
@@ -17,6 +18,7 @@ import (
 const (
 	kindGitToken    = "git_connection_token"
 	kindEnvVarValue = "application_env_var"
+	kindWebhook     = "application_webhook_secret"
 )
 
 // Secrets lists and replaces every encrypted value, for key rotation.
@@ -51,6 +53,13 @@ func (r *Secrets) ListEncrypted(ctx context.Context) ([]secret.EncryptedValue, e
 			Ciphertext: v.EncryptedValue,
 		})
 	}
+	hooks, err := r.q.ListWebhookSecrets(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list webhook secrets: %w", err)
+	}
+	for _, h := range hooks {
+		out = append(out, secret.EncryptedValue{Kind: kindWebhook, ID: h.ID.String(), Context: webhook.SecretContext(h.ID), Ciphertext: h.EncryptedWebhookSecret})
+	}
 	return out, nil
 }
 
@@ -66,6 +75,8 @@ func (r *Secrets) Replace(ctx context.Context, v secret.EncryptedValue, fresh []
 		n, err = r.q.ReplaceGitConnectionToken(ctx, sqlcgen.ReplaceGitConnectionTokenParams{ID: id, OldToken: v.Ciphertext, NewToken: fresh})
 	case kindEnvVarValue:
 		n, err = r.q.ReplaceEnvVarSecret(ctx, sqlcgen.ReplaceEnvVarSecretParams{ID: id, OldValue: v.Ciphertext, NewValue: fresh})
+	case kindWebhook:
+		n, err = r.q.ReplaceWebhookSecret(ctx, sqlcgen.ReplaceWebhookSecretParams{ID: id, OldSecret: v.Ciphertext, NewSecret: fresh})
 	default:
 		return false, fmt.Errorf("unknown encrypted value kind %q", v.Kind)
 	}

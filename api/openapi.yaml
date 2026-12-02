@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -32,6 +32,8 @@ tags:
     description: Connexions GitHub et GitLab, dépôts et branches (ADR-006)
   - name: applications
     description: Applications et environnements logiques (ADR-007)
+  - name: webhooks
+    description: Webhooks GitHub et GitLab (ADR-006)
 paths:
   /health:
     get:
@@ -726,6 +728,119 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/webhooks/{provider}/{id}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [github, gitlab]
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [webhooks]
+      operationId: receiveWebhook
+      summary: Reçoit une livraison de webhook
+      description: |
+        Appelé par GitHub ou GitLab, sans session. Authentifié par
+        `X-Hub-Signature-256` (HMAC-SHA256 du corps) ou `X-Gitlab-Token`.
+        Dédupliqué par `X-GitHub-Delivery` / `X-Gitlab-Event-UUID`. Seuls les
+        `push` sur une branche suivie en déploiement automatique sont
+        retenus ; le traitement est mis en file, jamais exécuté ici.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Livraison acquittée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outcome, reason, delivery_id]
+                properties:
+                  outcome:
+                    type: string
+                    enum: [accepted, ignored, duplicate]
+                  reason:
+                    type: string
+                  delivery_id:
+                    type: string
+                    format: uuid
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/applications/{id}/webhook:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [webhooks]
+      operationId: getApplicationWebhook
+      summary: État du webhook et dernières livraisons
+      responses:
+        "200":
+          description: Webhook (sans son secret)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookInfo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/webhook/secret:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [webhooks]
+      operationId: rotateApplicationWebhookSecret
+      summary: Génère un nouveau secret de webhook
+      description: |
+        Permission `applications:write`. Le secret est renvoyé **une seule
+        fois** ; le précédent cesse immédiatement de fonctionner.
+      responses:
+        "200":
+          description: Nouveau secret, à copier chez le fournisseur
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, provider, path, url]
+                properties:
+                  secret:
+                    type: string
+                    format: password
+                  provider:
+                    type: string
+                    enum: [github, gitlab]
+                  path:
+                    type: string
+                  url:
+                    type: [string, "null"]
+                    description: URL complète si `DEPLOYOPS_PUBLIC_URL` est définie.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     EnvironmentName:
@@ -1111,6 +1226,54 @@ components:
         updated_at:
           type: string
           format: date-time
+    WebhookInfo:
+      type: object
+      required: [provider, configured, secret_updated_at, path, url, deliveries]
+      properties:
+        provider:
+          type: string
+          enum: [github, gitlab]
+        configured:
+          type: boolean
+        secret_updated_at:
+          type: [string, "null"]
+          format: date-time
+        path:
+          type: string
+        url:
+          type: [string, "null"]
+        deliveries:
+          type: array
+          items:
+            type: object
+            required: [id, delivery_id, event, branch, commit_sha, status, reason, environments, received_at, processed_at]
+            properties:
+              id:
+                type: string
+                format: uuid
+              delivery_id:
+                type: string
+              event:
+                type: string
+              branch:
+                type: string
+              commit_sha:
+                type: string
+              status:
+                type: string
+                enum: [accepted, ignored]
+              reason:
+                type: string
+              environments:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EnvironmentName"
+              received_at:
+                type: string
+                format: date-time
+              processed_at:
+                type: [string, "null"]
+                format: date-time
     Error:
       description: Format d'erreur normalisé (spécification §8.3).
       type: object
