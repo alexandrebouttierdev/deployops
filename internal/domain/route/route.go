@@ -64,6 +64,13 @@ type Domain struct {
 	UpdatedAt    time.Time
 }
 
+// Target identifies an application environment, the unit of routing: one
+// Traefik file per target (ADR-010).
+type Target struct {
+	ApplicationID uuid.UUID
+	Environment   application.Environment
+}
+
 // Errors reported by domain stores and use cases.
 var (
 	ErrNotFound      = errors.New("domain not found")

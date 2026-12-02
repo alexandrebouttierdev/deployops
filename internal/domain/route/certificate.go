@@ -62,3 +62,38 @@ func RetryDelay(failures int) time.Duration {
 		return 24 * time.Hour
 	}
 }
+
+// CertificateKeyContext is the encryption context of the private key of a
+// domain certificate (ADR-005).
+func CertificateKeyContext(domainID uuid.UUID) string {
+	return "certificate:" + domainID.String() + ":key"
+}
+
+// ACMEAccountKeyContext is the encryption context of an ACME account key.
+func ACMEAccountKeyContext(id uuid.UUID) string { return "acme_account:" + id.String() + ":key" }
+
+// IssuedCertificate is the material obtained from the CA.
+type IssuedCertificate struct {
+	ChainPEM  []byte
+	KeyPEM    []byte
+	NotBefore time.Time
+	NotAfter  time.Time
+	Issuer    string
+}
+
+// StoredCertificate is a usable certificate with its encrypted key, as
+// read to write Traefik's files.
+type StoredCertificate struct {
+	DomainID     uuid.UUID
+	ChainPEM     []byte
+	EncryptedKey []byte
+}
+
+// ACMEAccount is the registration at an ACME directory.
+type ACMEAccount struct {
+	ID           uuid.UUID
+	DirectoryURL string
+	Email        string
+	EncryptedKey []byte
+	URI          string
+}
