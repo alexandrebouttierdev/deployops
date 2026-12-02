@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/React-19-0B6E69?logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/PostgreSQL-18-0B6E69?logo=postgresql&logoColor=white" alt="PostgreSQL 18">
   <img src="https://img.shields.io/badge/Redis-8-0B6E69?logo=redis&logoColor=white" alt="Redis 8">
-  <img src="https://img.shields.io/badge/statut-phase%201%20%E2%80%94%20authentification-9A6614" alt="Statut : phase 1, authentification">
+  <img src="https://img.shields.io/badge/statut-phase%202%20%E2%80%94%20applications%20et%20Git-9A6614" alt="Statut : phase 2, applications et Git">
 </p>
 
 <p align="center">
@@ -31,10 +31,11 @@ l'infrastructure, les secrets et les données.
 
 > [!NOTE]
 > Le projet est en cours de construction. Le **socle technique** (API, Worker,
-> base de données, file de tâches, interface, CI) et l'**authentification**
-> (sessions, rôles, CSRF, limitation de débit) sont en place ; les
-> fonctionnalités métier arrivent module par module, selon la
-> [roadmap](docs/development/roadmap.md).
+> base de données, file de tâches, interface, CI), l'**authentification**
+> (sessions, rôles, CSRF, limitation de débit) et la **gestion des
+> applications** (connexions GitHub/GitLab, environnements, variables et
+> secrets chiffrés, webhooks) sont en place. Le build et le déploiement
+> arrivent avec la phase 3, selon la [roadmap](docs/development/roadmap.md).
 
 ## Ce que fera DeployOps
 
@@ -124,6 +125,7 @@ Ouvrez ensuite http://127.0.0.1:5173 et connectez-vous avec le compte créé.
 | `make help` | Liste toutes les commandes |
 | `make check` | Formatage, `go vet`, tests, code sqlc à jour, build, lint OpenAPI, lint et tests frontend |
 | `make create-admin email=…` | Crée l'administrateur initial |
+| `deployops-api reencrypt` | Rechiffre les secrets après une rotation de clé (ADR-005) |
 | `make test-integration` | Tests sur PostgreSQL et Redis réels |
 | `make migrate-create name=add_xxx` | Nouvelle migration SQL |
 | `make sqlc` | Régénère le code d'accès aux données |

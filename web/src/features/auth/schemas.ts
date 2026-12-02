@@ -31,6 +31,8 @@ export type Permission =
   | "deployments:read"
   | "deployments:trigger"
   | "domains:write"
+  | "git_connections:read"
+  | "git_connections:manage"
   | "settings:read"
   | "settings:manage"
   | "users:manage"

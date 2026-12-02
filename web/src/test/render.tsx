@@ -42,7 +42,14 @@ export const adminUser: CurrentUser = {
     role: "administrator",
     created_at: "2026-12-02T05:28:02.59006Z",
   },
-  permissions: ["applications:read", "applications:write", "settings:manage", "users:manage"],
+  permissions: [
+    "applications:read",
+    "applications:write",
+    "git_connections:read",
+    "git_connections:manage",
+    "settings:manage",
+    "users:manage",
+  ],
   session: { expires_at: "2026-12-09T05:28:17.769488Z" },
 };
 
@@ -65,6 +72,8 @@ export function mockApi(overrides: Record<string, Handler> = {}) {
   const handlers: Record<string, Handler> = {
     "GET /api/v1/auth/me": () => jsonResponse(200, adminUser),
     "GET /ready": () => jsonResponse(200, readyBody),
+    "GET /api/v1/applications": () => jsonResponse(200, { items: [], page: 1, per_page: 20, total: 0 }),
+    "GET /api/v1/git-connections": () => jsonResponse(200, { items: [] }),
     ...overrides,
   };
   const fetchMock = vi.fn((url: string, init: RequestInit = {}) => {
@@ -82,4 +91,13 @@ export function callsTo(fetchMock: ReturnType<typeof mockApi>, method: string, p
   return fetchMock.mock.calls
     .filter(([url, init]) => (init?.method ?? "GET") === method && new URL(url, "http://localhost").pathname === path)
     .map(([, init]) => init ?? {});
+}
+
+/** A user with the given role permissions (see the backend policy). */
+export function userWith(role: "developer" | "viewer"): CurrentUser {
+  const permissions =
+    role === "developer"
+      ? ["applications:read", "applications:write", "deployments:read", "deployments:trigger", "domains:write", "git_connections:read"]
+      : ["applications:read", "deployments:read"];
+  return { ...adminUser, user: { ...adminUser.user, email: `${role}@example.com`, role }, permissions };
 }

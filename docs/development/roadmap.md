@@ -36,26 +36,31 @@ Légende : `[x]` fait · `[ ]` à faire
 | [x] Frontend : connexion réelle, garde de routes, déconnexion | Tests Vitest |
 | [x] Contrat OpenAPI des routes d'authentification | Lint OpenAPI en CI |
 
-## Phase 2 — Applications et Git
+## Phase 2 — Applications et Git — [ADR-005](../decisions/ADR-005-encryption-at-rest.md), [ADR-006](../decisions/ADR-006-git-connections.md), [ADR-007](../decisions/ADR-007-applications-environments.md)
 
 | Tâche | Vérification |
 |---|---|
-| [ ] ADR chiffrement (clé principale, rotation, §26.3) | ADR validé |
-| [ ] Service de chiffrement des secrets au repos | Tests unitaires (round-trip, clé invalide) |
-| [ ] ADR connexions Git et renouvellement des tokens (§26.4) | ADR validé |
-| [ ] Interface `GitProvider` ; adaptateurs GitHub puis GitLab | Tests avec doubles HTTP |
-| [ ] Connexions Git, dépôts, branches (modèle `repositories`) | Tests d'intégration |
-| [ ] ADR environnements logiques et format de configuration d'application (§26.1) | ADR validé |
-| [ ] Applications : CRUD, pagination, autorisations | Tests HTTP + autorisation |
-| [ ] Variables d'environnement et secrets (masquage API/UI) | Tests : jamais de valeur secrète renvoyée |
-| [ ] Webhooks : signature, déduplication, mise en file | Tests de validation webhook |
+| [x] ADR chiffrement (clé principale, rotation, §26.3) | ADR-005 |
+| [x] Service de chiffrement des secrets au repos, commande `reencrypt` | Tests unitaires (round-trip, contexte, altération, rotation) + rotation de bout en bout sur PostgreSQL |
+| [x] ADR connexions Git et renouvellement des tokens (§26.4) | ADR-006 |
+| [x] Interface `GitProvider` ; adaptateurs GitHub puis GitLab | Tests avec doubles HTTP (`httptest`) |
+| [x] Connexions Git, dépôts, branches (modèle `repositories`), vérification quotidienne | Tests d'intégration |
+| [x] ADR environnements logiques et format de configuration d'application (§26.1) | ADR-007 |
+| [x] Applications : CRUD, pagination, autorisations | Tests HTTP + autorisation + intégration |
+| [x] Variables d'environnement et secrets (masquage API/UI) | Tests : jamais de valeur secrète renvoyée |
+| [x] Webhooks : signature, déduplication, mise en file | Tests de validation webhook + essai de bout en bout API → Worker |
+| [x] Interface : connexions Git, applications, environnements, variables, webhook | Tests Vitest + parcours vérifié dans Chromium |
+
+Le Worker enregistre aujourd'hui le déclenchement reçu par webhook
+(`webhook:delivery`) ; la création des déploiements correspondants arrive avec
+la machine à états du pipeline (phase 3).
 
 ## Phase 3 — Build et déploiement
 
 | Tâche | Vérification |
 |---|---|
 | [ ] Machine à états du déploiement et des étapes (§11.2) | Tests des transitions |
-| [ ] Pipeline : persistance puis mise en file, réconciliation (ADR-003) | Tests d'idempotence |
+| [ ] Pipeline : persistance puis mise en file, réconciliation (ADR-003) ; déclenchement depuis `webhook:delivery` | Tests d'idempotence |
 | [ ] ADR isolation des builds et limites (§26.6) | ADR validé |
 | [ ] Build BuildKit isolé, tag par commit, digest OCI | Test sur dépôt d'exemple |
 | [ ] ADR stockage des logs et rapports volumineux (§26.2) | ADR validé |

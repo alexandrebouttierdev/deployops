@@ -19,9 +19,19 @@ internal/
     user/                Comptes, rôles, règles sur emails et mots de passe
     session/             Sessions, jeton opaque et politique d'expiration
     authz/               Politique d'autorisation rôle → action
+    git/                 Fournisseurs Git, connexions, dépôts, pagination
+    application/         Applications et environnements logiques
+    envvar/              Variables d'environnement
+    webhook/             Signatures et lecture des livraisons de webhooks
+    secret/              Valeurs chiffrées (rotation)
   usecase/               Cas d'usage ; définissent les interfaces dont ils ont besoin
     health/              Disponibilité des dépendances
     auth/                Connexion, authentification, déconnexion, purge, administrateur initial
+    gitconn/             Connexions Git, dépôts, branches
+    apps/                Applications et environnements
+    envvars/             Variables et secrets
+    webhooks/            Réception, déduplication, mise en file
+    rotation/            Rechiffrement après rotation de clé
   delivery/
     httpapi/             Gin : routeur, middlewares, DTO, traduction des erreurs
     probe/               Handlers /health et /ready (net/http), réutilisés par l'API et le Worker
@@ -29,9 +39,12 @@ internal/
   repository/
     postgres/            Pool pgx, adaptateurs de persistance
       sqlcgen/           Code généré par sqlc (jamais importé hors de repository/)
+  wiring/                Assemblage des use cases partagés par l'API et le Worker
   infrastructure/
-    queue/               Client Redis, serveur et planificateur Asynq
+    queue/               Client Redis, serveur, planificateur et client Asynq
     password/            Hash Argon2id (format PHC)
+    encryption/          Keyring AES-256-GCM (ADR-005)
+    gitprovider/         Clients REST GitHub et GitLab
     ratelimit/           Seaux à jetons en mémoire par clé
 migrations/              Migrations SQL goose versionnées
 queries/                 Requêtes SQL source de sqlc
