@@ -384,6 +384,11 @@ func TestDeployValidation(t *testing.T) {
 	if _, err := f.svc.Deploy(ctx, dev, f.app.ID, "staging"); kind(err) != apperror.KindConflict {
 		t.Fatalf("missing branch = %v", err)
 	}
+	f.app.Environments[1].Branch = "short"
+	f.svc.apps = &fakeApps{app: f.app}
+	if _, err := f.svc.Deploy(ctx, dev, f.app.ID, "staging"); kind(err) != apperror.KindUnavailable {
+		t.Fatalf("abbreviated SHA from the provider = %v", err)
+	}
 	if _, err := f.svc.Deploy(ctx, dev, uuid.New(), "production"); kind(err) != apperror.KindNotFound {
 		t.Fatalf("unknown application = %v", err)
 	}

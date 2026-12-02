@@ -40,15 +40,15 @@ Les deux modes offrent les mêmes fonctions (§19.3).
 |---|---|---|
 | API | Aucun | Ne lance aucune opération longue ni conteneur |
 | Worker (contrôleur de déploiement) | Socket Docker de l'hôte | Gestion des projets Compose — privilège élevé, documenté |
-| Environnement de build | **Jamais** le socket hôte | Code non fiable (§12.1) — isolation BuildKit à définir (§26.6) |
+| Environnement de build | **Jamais** le socket hôte | Code non fiable (§12.1) : BuildKit rootless non privilégié dédié ([ADR-008](../decisions/ADR-008-build-isolation.md)) |
 | Applications déployées | Aucun | Réseaux dédiés, pas de ports hôte sans nécessité |
 
 ## Points à décider avant la phase concernée
 
 - Mode d'intégration de Traefik dans chaque mode d'installation (§26.10).
-- Isolation et limites des builds : BuildKit rootless, quotas (§26.6).
 - Stratégie de migration de la base lors des mises à jour (§26.9) : les
   migrations goose pourront être embarquées dans le binaire de l'API
   (voir [ADR-002](../decisions/ADR-002-database-access.md)).
-- Reprise après arrêt brutal du Worker ou de la machine (§26.8) : voir
-  [ADR-003](../decisions/ADR-003-background-jobs.md).
+- Reprise après arrêt brutal du Worker ou de la machine (§26.8) : décidée
+  dans [ADR-009](../decisions/ADR-009-deployment-pipeline.md)
+  (réconciliation toutes les 2 minutes).

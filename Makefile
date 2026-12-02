@@ -85,7 +85,7 @@ require-db:
 
 ## ---------------------------------------------------------------- Backend
 
-.PHONY: fmt fmt-check vet test test-integration build run-api run-worker
+.PHONY: fmt fmt-check vet test test-integration test-docker test-e2e build run-api run-worker
 fmt: ## Formate le code Go
 	gofmt -w cmd internal migrations
 
@@ -95,6 +95,7 @@ fmt-check: ## Vérifie le formatage Go
 vet: ## Analyse statique go vet (unitaire et intégration)
 	$(GO) vet ./...
 	$(GO) vet -tags integration ./...
+	$(GO) vet -tags docker,e2e ./...
 
 test: ## Tests unitaires Go
 	$(GO) test -race -count=1 ./...
@@ -102,6 +103,13 @@ test: ## Tests unitaires Go
 test-integration: ## Tests d'intégration Go (PostgreSQL et Redis requis)
 	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }
 	$(GO) test -race -count=1 -tags integration ./...
+
+test-docker: ## Tests du client Docker (démon Docker et `make builder` requis)
+	$(GO) test -count=1 -tags docker ./internal/infrastructure/docker/
+
+test-e2e: ## Pipeline de bout en bout : PostgreSQL, Docker et builder requis
+	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }
+	$(GO) test -count=1 -tags e2e ./internal/e2e/
 
 build: ## Compile bin/deployops-api et bin/deployops-worker
 	CGO_ENABLED=0 $(GO) build $(GO_BUILD_FLAGS) -o $(BIN_DIR)/deployops-api ./cmd/api

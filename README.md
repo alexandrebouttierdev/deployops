@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/React-19-0B6E69?logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/PostgreSQL-18-0B6E69?logo=postgresql&logoColor=white" alt="PostgreSQL 18">
   <img src="https://img.shields.io/badge/Redis-8-0B6E69?logo=redis&logoColor=white" alt="Redis 8">
-  <img src="https://img.shields.io/badge/statut-phase%202%20%E2%80%94%20applications%20et%20Git-9A6614" alt="Statut : phase 2, applications et Git">
+  <img src="https://img.shields.io/badge/statut-phase%203%20%E2%80%94%20build%20et%20d%C3%A9ploiement-9A6614" alt="Statut : phase 3, build et déploiement">
 </p>
 
 <p align="center">
@@ -34,8 +34,10 @@ l'infrastructure, les secrets et les données.
 > base de données, file de tâches, interface, CI), l'**authentification**
 > (sessions, rôles, CSRF, limitation de débit) et la **gestion des
 > applications** (connexions GitHub/GitLab, environnements, variables et
-> secrets chiffrés, webhooks) sont en place. Le build et le déploiement
-> arrivent avec la phase 3, selon la [roadmap](docs/development/roadmap.md).
+> secrets chiffrés, webhooks) et le **pipeline** (build BuildKit isolé,
+> déploiement Compose, vérification de santé, logs, redéploiement) sont en
+> place. Traefik et les domaines arrivent avec la phase 4, selon la
+> [roadmap](docs/development/roadmap.md).
 
 ## Ce que fera DeployOps
 
@@ -99,6 +101,7 @@ make env                 # .env de développement + clé de chiffrement génér�
 make dev-up              # PostgreSQL et Redis
 make migrate-up          # schéma de la base
 make create-admin email=admin@example.com   # premier compte (mot de passe saisi sans écho)
+make builder             # démon de build BuildKit rootless et isolé
 ```
 
 Puis, dans trois terminaux :

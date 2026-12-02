@@ -4,6 +4,7 @@ import { RequireAuth } from "@/features/auth/RequireAuth";
 import { ApplicationDetailPage } from "@/pages/ApplicationDetailPage";
 import { ApplicationsPage } from "@/pages/ApplicationsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { DeploymentPage } from "@/pages/DeploymentPage";
 import { GitConnectionsPage } from "@/pages/GitConnectionsPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NewApplicationPage } from "@/pages/NewApplicationPage";
@@ -27,6 +28,7 @@ export const routes: RouteObject[] = [
           { path: "applications/new", element: <NewApplicationPage /> },
           { path: "applications/:id", element: <ApplicationDetailPage /> },
           { path: "git", element: <GitConnectionsPage /> },
+          { path: "deployments/:id", element: <DeploymentPage /> },
           { path: "settings", element: <SettingsPage /> },
           { path: "*", element: <NotFoundPage /> },
         ],

@@ -55,20 +55,21 @@ Le Worker enregistre aujourd'hui le déclenchement reçu par webhook
 (`webhook:delivery`) ; la création des déploiements correspondants arrive avec
 la machine à états du pipeline (phase 3).
 
-## Phase 3 — Build et déploiement
+## Phase 3 — Build et déploiement — [ADR-008](../decisions/ADR-008-build-isolation.md), [ADR-009](../decisions/ADR-009-deployment-pipeline.md)
 
 | Tâche | Vérification |
 |---|---|
-| [ ] Machine à états du déploiement et des étapes (§11.2) | Tests des transitions |
-| [ ] Pipeline : persistance puis mise en file, réconciliation (ADR-003) ; déclenchement depuis `webhook:delivery` | Tests d'idempotence |
-| [ ] ADR isolation des builds et limites (§26.6) | ADR validé |
-| [ ] Build BuildKit isolé, tag par commit, digest OCI | Test sur dépôt d'exemple |
-| [ ] ADR stockage des logs et rapports volumineux (§26.2) | ADR validé |
-| [ ] Logs de build/déploiement consultables | Tests HTTP |
-| [ ] Génération Compose par application/environnement | Tests de génération (golden files) |
-| [ ] Déploiement Compose et health checks | Test d'intégration Docker dédié |
-| [ ] Redéploiement d'une version précédente par digest | Test d'intégration |
-| [ ] Politique de rétention des images (§26.7) | Tests unitaires |
+| [x] Machine à états du déploiement et des étapes (§11.2) | Matrice complète des transitions testée |
+| [x] Pipeline : persistance puis mise en file, réconciliation (ADR-003) ; déclenchement depuis `webhook:delivery` | Tests d'idempotence (rejeu, tâche orpheline, livraison retraitée) |
+| [x] ADR isolation des builds et limites (§26.6) | ADR-008, essais sur Docker 29 / BuildKit 0.35 |
+| [x] Build BuildKit isolé (rootless, non privilégié, sans socket), tag par commit, identifiant d'image | `make test-docker`, `make test-e2e` |
+| [x] ADR stockage des logs et rapports volumineux (§26.2) | ADR-009 |
+| [x] Logs de build/déploiement consultables, secrets masqués | Tests HTTP + tests du masquage |
+| [x] Génération Compose par application/environnement | Golden files + `docker compose config` |
+| [x] Déploiement Compose et health checks | `make test-e2e` (Docker réel) |
+| [x] Redéploiement d'une version précédente par digest | `make test-e2e` |
+| [x] Politique de rétention des images et des logs (§26.7) | Tests unitaires + intégration |
+| [x] Interface : déclenchement, historique, étapes, logs en direct, annulation, redéploiement | Tests Vitest + vérification Chromium |
 
 ## Phase 4 — Traefik et domaines
 

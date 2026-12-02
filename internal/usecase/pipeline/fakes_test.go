@@ -250,6 +250,9 @@ func (fakeProvider) ListBranches(context.Context, string, git.PageRequest) (git.
 	return git.Page[git.Branch]{}, nil
 }
 func (fakeProvider) GetCommit(_ context.Context, _ string, ref string) (git.Commit, error) {
+	if ref == "short" {
+		return git.Commit{SHA: "6dcb09b5"}, nil
+	}
 	if ref == "main" || ref == headSHA {
 		return git.Commit{SHA: headSHA, Message: "Fix login\n\nDetails"}, nil
 	}

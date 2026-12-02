@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/google/uuid"
 
@@ -17,6 +18,9 @@ import (
 )
 
 var errDeploymentNotFound = apperror.New(apperror.KindNotFound, "Déploiement introuvable.")
+
+// fullSHA matches SHA-1 and SHA-256 commit identifiers.
+var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // create persists a queued deployment, then queues it (ADR-003): a queue
 // failure leaves it queued for the reconciler.
@@ -76,6 +80,9 @@ func (s *Service) Deploy(ctx context.Context, p authz.Principal, appID uuid.UUID
 	}
 	if err != nil {
 		return deployment.Deployment{}, gitconn.ProviderError(conn.Provider, err)
+	}
+	if !fullSHA.MatchString(commit.SHA) {
+		return deployment.Deployment{}, apperror.New(apperror.KindUnavailable, "Le fournisseur Git a renvoyé un identifiant de commit inattendu.")
 	}
 	return s.create(ctx, deployment.Deployment{
 		ApplicationID: app.ID, Environment: env.Environment, Trigger: deployment.TriggerManual, TriggeredBy: p.UserID,

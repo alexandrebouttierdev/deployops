@@ -7,6 +7,7 @@ import { EnvironmentsPanel } from "@/features/applications/EnvironmentsPanel";
 import { DeleteApplication, SettingsPanel } from "@/features/applications/SettingsPanel";
 import { VariablesPanel } from "@/features/applications/VariablesPanel";
 import { WebhookPanel } from "@/features/applications/WebhookPanel";
+import { DeploymentsPanel } from "@/features/deployments/DeploymentsPanel";
 import { can } from "@/features/auth/schemas";
 import { useCurrentUser } from "@/features/auth/session";
 import { ApiError } from "@/lib/api/client";
@@ -62,6 +63,7 @@ export function ApplicationDetailPage() {
         }
       />
       <div className="space-y-6">
+        <DeploymentsPanel app={app} canTrigger={can(user, "deployments:trigger")} />
         <EnvironmentsPanel app={app} canWrite={canWrite} />
         <VariablesPanel app={app} canWrite={canWrite} />
         <WebhookPanel app={app} canWrite={canWrite} />
