@@ -60,7 +60,7 @@ func (q *Queries) DeleteLogsBefore(ctx context.Context, before time.Time) (int64
 }
 
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, application_id, environment, status, trigger, triggered_by, webhook_delivery_id, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, config, compose_file, error_summary, queued_at, started_at, finished_at, cancel_requested_at, updated_at FROM deployments
+SELECT id, application_id, environment, status, trigger, triggered_by, webhook_delivery_id, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, config, compose_file, error_summary, queued_at, started_at, finished_at, cancel_requested_at, updated_at, gate_status, gate_summary, security_policy, sbom_path FROM deployments
 WHERE id = $1
 `
 
@@ -89,6 +89,10 @@ func (q *Queries) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, 
 		&i.FinishedAt,
 		&i.CancelRequestedAt,
 		&i.UpdatedAt,
+		&i.GateStatus,
+		&i.GateSummary,
+		&i.SecurityPolicy,
+		&i.SbomPath,
 	)
 	return i, err
 }
@@ -177,7 +181,7 @@ func (q *Queries) InsertDeploymentStep(ctx context.Context, arg InsertDeployment
 }
 
 const lastSucceededDeployment = `-- name: LastSucceededDeployment :one
-SELECT id, application_id, environment, status, trigger, triggered_by, webhook_delivery_id, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, config, compose_file, error_summary, queued_at, started_at, finished_at, cancel_requested_at, updated_at FROM deployments
+SELECT id, application_id, environment, status, trigger, triggered_by, webhook_delivery_id, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, config, compose_file, error_summary, queued_at, started_at, finished_at, cancel_requested_at, updated_at, gate_status, gate_summary, security_policy, sbom_path FROM deployments
 WHERE application_id = $1 AND environment = $2 AND status = 'succeeded'
 ORDER BY finished_at DESC
 LIMIT 1
@@ -213,6 +217,10 @@ func (q *Queries) LastSucceededDeployment(ctx context.Context, arg LastSucceeded
 		&i.FinishedAt,
 		&i.CancelRequestedAt,
 		&i.UpdatedAt,
+		&i.GateStatus,
+		&i.GateSummary,
+		&i.SecurityPolicy,
+		&i.SbomPath,
 	)
 	return i, err
 }
@@ -319,7 +327,7 @@ func (q *Queries) ListDeploymentSteps(ctx context.Context, deploymentIds []uuid.
 }
 
 const listDeployments = `-- name: ListDeployments :many
-SELECT id, application_id, environment, status, trigger, triggered_by, webhook_delivery_id, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, config, compose_file, error_summary, queued_at, started_at, finished_at, cancel_requested_at, updated_at FROM deployments
+SELECT id, application_id, environment, status, trigger, triggered_by, webhook_delivery_id, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, config, compose_file, error_summary, queued_at, started_at, finished_at, cancel_requested_at, updated_at, gate_status, gate_summary, security_policy, sbom_path FROM deployments
 WHERE application_id = $1
   AND ($2::text = '' OR environment = $2::text)
 ORDER BY queued_at DESC, id
@@ -369,6 +377,10 @@ func (q *Queries) ListDeployments(ctx context.Context, arg ListDeploymentsParams
 			&i.FinishedAt,
 			&i.CancelRequestedAt,
 			&i.UpdatedAt,
+			&i.GateStatus,
+			&i.GateSummary,
+			&i.SecurityPolicy,
+			&i.SbomPath,
 		); err != nil {
 			return nil, err
 		}

@@ -259,11 +259,7 @@ func (r *run) build(ctx context.Context) error {
 		return err
 	}
 
-	if err := r.transition(ctx, deployment.Scanning); err != nil {
-		return err
-	}
-	r.step = deployment.StepScan
-	if err := r.endStep(ctx, deployment.StepSkipped, "Analyses de sécurité disponibles en phase 5."); err != nil {
+	if err := r.scan(ctx, work); err != nil {
 		return err
 	}
 	return r.transition(ctx, deployment.Deploying)
@@ -424,6 +420,18 @@ func (r *run) finish(ctx context.Context, err error) {
 		_ = s.store.CloseOpenSteps(fctx, r.d.ID, deployment.StepCancelled, now)
 		if terr := s.store.Transition(fctx, r.d.ID, r.cur, to, summary, now); terr != nil {
 			s.logger.Error("record interrupted deployment", "deployment_id", r.d.ID, "error", terr)
+		}
+		return
+	}
+
+	var blocked *blockedError
+	if errors.As(err, &blocked) {
+		summary := "Bloqué par le Security Gate : " + blocked.summary
+		r.logs.system(summary)
+		_ = s.store.UpdateStep(fctx, r.d.ID, r.step, deployment.StepFailed, blocked.summary, now)
+		_ = s.store.CloseOpenSteps(fctx, r.d.ID, deployment.StepSkipped, now)
+		if terr := s.store.Transition(fctx, r.d.ID, r.cur, deployment.Blocked, summary, now); terr != nil {
+			s.logger.Error("record blocked deployment", "deployment_id", r.d.ID, "error", terr)
 		}
 		return
 	}

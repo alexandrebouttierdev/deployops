@@ -52,6 +52,8 @@ const deploymentSchema = z.object({
   started_at: z.string().nullable(),
   finished_at: z.string().nullable(),
   cancel_requested: z.boolean(),
+  security_gate: z.object({ status: z.enum(["passed", "warning", "failed"]), summary: z.string() }).nullable(),
+  has_sbom: z.boolean(),
 });
 export type Deployment = z.infer<typeof deploymentSchema>;
 

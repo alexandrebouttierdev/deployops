@@ -171,19 +171,23 @@ type Deployment struct {
 	Config             Config
 	ComposeFile        string
 	ErrorSummary       string
-	Steps              []Step
-	QueuedAt           time.Time
-	StartedAt          *time.Time
-	FinishedAt         *time.Time
-	CancelRequestedAt  *time.Time
-	UpdatedAt          time.Time
+	// GateStatus is empty until the Security Gate ran (ADR-012).
+	GateStatus        string
+	GateSummary       string
+	HasSBOM           bool
+	Steps             []Step
+	QueuedAt          time.Time
+	StartedAt         *time.Time
+	FinishedAt        *time.Time
+	CancelRequestedAt *time.Time
+	UpdatedAt         time.Time
 }
 
 // NeedsBuild reports whether the pipeline builds an image.
 func (d Deployment) NeedsBuild() bool { return d.Trigger != TriggerRedeploy }
 
 // PlannedSteps returns the initial steps of a deployment: a redeploy skips
-// clone, build and scan; scanners arrive in phase 5.
+// clone, build and scan (its image was already analysed).
 func PlannedSteps(t Trigger) []Step {
 	out := make([]Step, 0, len(Steps))
 	for _, name := range Steps {

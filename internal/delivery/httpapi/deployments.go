@@ -59,6 +59,14 @@ type deploymentResponse struct {
 	StartedAt          *time.Time              `json:"started_at"`
 	FinishedAt         *time.Time              `json:"finished_at"`
 	CancelRequested    bool                    `json:"cancel_requested"`
+	SecurityGate       *gateStatusResponse     `json:"security_gate"`
+	HasSBOM            bool                    `json:"has_sbom"`
+}
+
+// gateStatusResponse is the Security Gate outcome, null until evaluated.
+type gateStatusResponse struct {
+	Status  string `json:"status"`
+	Summary string `json:"summary"`
 }
 
 type deploymentDetailResponse struct {
@@ -80,7 +88,12 @@ func toDeploymentResponse(d deployment.Deployment) deploymentResponse {
 	for _, s := range d.Steps {
 		steps = append(steps, stepResponse{Name: s.Name, Status: s.Status, StartedAt: s.StartedAt, EndedAt: s.EndedAt, ErrorSummary: s.ErrorSummary})
 	}
+	var gate *gateStatusResponse
+	if d.GateStatus != "" {
+		gate = &gateStatusResponse{Status: d.GateStatus, Summary: d.GateSummary}
+	}
 	return deploymentResponse{
+		SecurityGate: gate, HasSBOM: d.HasSBOM,
 		ID: d.ID.String(), ApplicationID: d.ApplicationID.String(), Environment: d.Environment, Status: d.Status,
 		Trigger: d.Trigger, TriggeredBy: optionalID(d.TriggeredBy), SourceDeploymentID: optionalID(d.SourceDeploymentID),
 		Branch: d.Branch, CommitSHA: d.CommitSHA, CommitMessage: d.CommitMessage, ImageRef: d.ImageRef,

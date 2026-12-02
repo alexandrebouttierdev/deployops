@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -65,6 +67,8 @@ type PruneReport struct {
 	ImagesRemoved int
 	ImagesKept    int
 	LogLines      int64
+	Findings      int64
+	SBOMs         int
 }
 
 // Prune applies the retention policy (ADR-009, §26.7): images of
@@ -89,10 +93,28 @@ func (s *Service) Prune(ctx context.Context) (PruneReport, error) {
 		}
 		rep.ImagesRemoved++
 	}
-	n, err := s.store.DeleteLogsBefore(ctx, s.now().Add(-s.opts.LogRetention))
+	before := s.now().Add(-s.opts.LogRetention)
+	n, err := s.store.DeleteLogsBefore(ctx, before)
 	rep.LogLines = n
 	errs = append(errs, err)
-	s.logger.InfoContext(ctx, "retention applied", "images_removed", rep.ImagesRemoved, "images_in_use", rep.ImagesKept, "log_lines_deleted", rep.LogLines)
+	// Findings and SBOMs follow the log retention (ADR-012).
+	if s.security != nil {
+		findings, paths, err := s.security.PruneBefore(ctx, before)
+		rep.Findings = findings
+		errs = append(errs, err)
+		for _, p := range paths {
+			if !strings.HasPrefix(p, "reports/") || strings.Contains(p, "..") {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(s.opts.DataDir, filepath.Dir(filepath.FromSlash(p)))); err == nil {
+				rep.SBOMs++
+			} else {
+				errs = append(errs, err)
+			}
+		}
+	}
+	s.logger.InfoContext(ctx, "retention applied", "images_removed", rep.ImagesRemoved, "images_in_use", rep.ImagesKept,
+		"log_lines_deleted", rep.LogLines, "findings_deleted", rep.Findings, "sboms_deleted", rep.SBOMs)
 	return rep, errors.Join(errs...)
 }
 

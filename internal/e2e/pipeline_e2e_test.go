@@ -29,12 +29,14 @@ import (
 	"deployops/internal/domain/authz"
 	"deployops/internal/domain/deployment"
 	"deployops/internal/domain/git"
+	"deployops/internal/domain/security"
 	"deployops/internal/domain/user"
 	"deployops/internal/infrastructure/cmdexec"
 	"deployops/internal/infrastructure/docker"
 	"deployops/internal/infrastructure/encryption"
 	"deployops/internal/infrastructure/gitsource"
 	"deployops/internal/infrastructure/httpprobe"
+	"deployops/internal/infrastructure/scanner"
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/envvars"
 	"deployops/internal/usecase/gitconn"
@@ -80,6 +82,9 @@ func (r *localRepo) git(dir string, args ...string) string {
 // commit writes files and returns the new commit SHA.
 func (r *localRepo) commit(msg string, files map[string]string) string {
 	for name, content := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(r.work, name)), 0o755); err != nil {
+			r.t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(r.work, name), []byte(content), 0o644); err != nil {
 			r.t.Fatal(err)
 		}
@@ -237,6 +242,18 @@ func TestPipelineEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Security Gate (ADR-012): offline scanners keep the test fast and
+	// deterministic; the six tools are exercised by make test-docker.
+	sec := postgres.NewSecurity(pool)
+	if err := sec.PutPolicy(ctx, app.ID, security.Policy{
+		Mode: security.Enforce, Scanners: []security.Scanner{security.Gitleaks, security.Hadolint, security.Syft},
+		RequiredScanners: []security.Scanner{security.Gitleaks}, MaxFindings: map[security.Severity]int{security.Critical: 0},
+		BlockOnSecrets: true,
+	}, admin.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := t.TempDir()
+
 	client := docker.Client{Builder: "deployops"}
 	if err := client.CheckBuilder(ctx); err != nil {
 		t.Fatalf("builder unavailable (make builder): %v", err)
@@ -254,7 +271,9 @@ func TestPipelineEndToEnd(t *testing.T) {
 		Store: postgres.NewDeployments(pool), Applications: apps, Git: fakeGit{p: fakeProvider{head: func() string { return head }}},
 		Variables: vars, Sources: sources{g: gitsource.Git{AllowFile: true}}, Engine: engine{c: client},
 		Prober: httpprobe.New(5 * time.Second), Queue: noQueue{}, Logger: logger,
-	}, pipeline.Options{DataDir: t.TempDir(), Stabilization: 3 * time.Second, HealthTimeout: 30 * time.Second, PollInterval: 500 * time.Millisecond})
+		Scanner:  scanners{r: scanner.New(scanner.Options{CacheDir: filepath.Join(t.TempDir(), "scan-cache")})},
+		Security: sec,
+	}, pipeline.Options{DataDir: dataDir, Stabilization: 3 * time.Second, HealthTimeout: 30 * time.Second, PollInterval: 500 * time.Millisecond})
 
 	run := func(d deployment.Deployment) deployment.Deployment {
 		t.Helper()
@@ -290,6 +309,12 @@ func TestPipelineEndToEnd(t *testing.T) {
 	}
 	if strings.Contains(d1.ComposeFile, "bonjour-secret-42") || strings.Contains(logsOf(d1.ID), "e2e-token-value") {
 		t.Fatal("secrets must appear neither in the Compose file nor in the logs")
+	}
+	if d1.GateStatus != "passed" || !d1.HasSBOM {
+		t.Fatalf("security gate = %q %q, sbom %v\n%s", d1.GateStatus, d1.GateSummary, d1.HasSBOM, logsOf(d1.ID))
+	}
+	if scans, _ := sec.ListScans(ctx, d1.ID); len(scans) != 3 || scans[2].Scanner != security.Syft || scans[2].Components == 0 {
+		t.Fatalf("scans = %+v", scans)
 	}
 	c, err := client.AppContainer(ctx, project)
 	if err != nil || c.State != "running" {
@@ -343,6 +368,35 @@ func TestPipelineEndToEnd(t *testing.T) {
 	if c2, _ := client.AppContainer(ctx, project); c2.ID != c.ID || c2.State != "running" {
 		t.Fatal("a failed build must not touch the running container")
 	}
+
+	// 5. A committed secret blocks the deployment, with a reason that
+	// names the rule and the file but never the value.
+	token := "gh" + "p_" + strings.Repeat("aB3dE5fG7h", 3) + "J9kL2m"
+	head = repo.commit("leak", map[string]string{"Dockerfile": appDockerfile, "config/prod.env": "GITHUB_TOKEN=" + token + "\n"})
+	d5, _ := svc.Deploy(ctx, principal, app.ID, "production")
+	d5 = run(d5)
+	if d5.Status != deployment.Blocked || d5.GateStatus != "failed" || !strings.Contains(d5.ErrorSummary, "config/prod.env:1") {
+		t.Fatalf("leak = %s %q gate %q\n%s", d5.Status, d5.ErrorSummary, d5.GateStatus, logsOf(d5.ID))
+	}
+	if strings.Contains(d5.ErrorSummary, token) || strings.Contains(logsOf(d5.ID), token) {
+		t.Fatal("the secret must not appear in the reason or the logs")
+	}
+	findings, _, _ := sec.ListFindings(ctx, d5.ID, security.FindingFilter{Category: security.Secret, Limit: 10})
+	if len(findings) != 1 || findings[0].Location != "config/prod.env:1" {
+		t.Fatalf("findings = %+v", findings)
+	}
+	if c2, _ := client.AppContainer(ctx, project); c2.ID != c.ID {
+		t.Fatal("a blocked image must not be deployed")
+	}
+}
+
+// scanners adapts the scanner runner to the pipeline port.
+type scanners struct{ r *scanner.Runner }
+
+func (s scanners) Run(ctx context.Context, req pipeline.ScanRequest, log func(string)) ([]security.ScanResult, error) {
+	return s.r.Run(ctx, scanner.Request{
+		SourceDir: req.SourceDir, Dockerfile: req.Dockerfile, ImageID: req.ImageID, WorkDir: req.WorkDir, Scanners: req.Scanners,
+	}, log)
 }
 
 func get(t *testing.T, url string) string {

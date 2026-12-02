@@ -1,0 +1,44 @@
+{
+ "version": "1.185.0",
+ "results": [
+  {
+   "check_id": "deployops.js-eval",
+   "path": "/src/server.js",
+   "start": {
+    "line": 2,
+    "col": 43,
+    "offset": 72
+   },
+   "end": {
+    "line": 2,
+    "col": 65,
+    "offset": 94
+   },
+   "extra": {
+    "message": "eval() sur une entrée non fiable permet l'exécution de code arbitraire.",
+    "metadata": {
+     "cwe": [
+      "CWE-95: Eval Injection"
+     ],
+     "references": [
+      "https://owasp.org/www-community/attacks/Code_Injection"
+     ]
+    },
+    "severity": "ERROR",
+    "fingerprint": "requires login",
+    "lines": "requires login",
+    "validation_state": "NO_VALIDATOR",
+    "engine_kind": "OSS"
+   }
+  }
+ ],
+ "errors": [],
+ "paths": {
+  "scanned": [
+   "/src/server.js"
+  ]
+ },
+ "engine_requested": "OSS",
+ "skipped_rules": [],
+ "profiling_results": []
+}

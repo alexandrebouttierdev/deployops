@@ -11,6 +11,8 @@ type Options struct {
 	DataDir string
 	// BuildTimeout bounds one image build.
 	BuildTimeout time.Duration
+	// ScanTimeout bounds all the security scanners of a deployment.
+	ScanTimeout time.Duration
 	// BuildConcurrency is the number of simultaneous builds (ADR-008: 1).
 	BuildConcurrency int
 	// WaitTimeout bounds docker compose up --wait.
@@ -40,6 +42,7 @@ func (o Options) withDefaults() Options {
 		}
 	}
 	def(&o.BuildTimeout, 20*time.Minute)
+	def(&o.ScanTimeout, 10*time.Minute)
 	def(&o.WaitTimeout, 2*time.Minute)
 	def(&o.Stabilization, 15*time.Second)
 	def(&o.HealthTimeout, time.Minute)
@@ -64,18 +67,20 @@ func (o Options) withDefaults() Options {
 
 // Service is the deployment use case.
 type Service struct {
-	store   Store
-	apps    Applications
-	git     GitClients
-	vars    Variables
-	sources Sources
-	engine  Engine
-	prober  Prober
-	queue   Queue
-	logger  *slog.Logger
-	routing Routing
-	opts    Options
-	builds  chan struct{}
+	store    Store
+	apps     Applications
+	git      GitClients
+	vars     Variables
+	sources  Sources
+	engine   Engine
+	prober   Prober
+	queue    Queue
+	logger   *slog.Logger
+	routing  Routing
+	scanner  Scanner
+	security SecurityStore
+	opts     Options
+	builds   chan struct{}
 }
 
 // Deps groups the collaborators of the service. Sources, Engine and Prober
@@ -93,6 +98,10 @@ type Deps struct {
 	// Routing publishes the routes of the environment once deployed
 	// (Worker only, optional).
 	Routing Routing
+	// Scanner and Security run the security analyses (Worker only); the
+	// scan step is skipped when either is nil.
+	Scanner  Scanner
+	Security SecurityStore
 }
 
 // NewService assembles the use case.
@@ -100,7 +109,7 @@ func NewService(d Deps, opts Options) *Service {
 	opts = opts.withDefaults()
 	return &Service{
 		store: d.Store, apps: d.Applications, git: d.Git, vars: d.Variables, sources: d.Sources,
-		engine: d.Engine, prober: d.Prober, queue: d.Queue, logger: d.Logger, routing: d.Routing, opts: opts,
+		engine: d.Engine, prober: d.Prober, queue: d.Queue, logger: d.Logger, routing: d.Routing, scanner: d.Scanner, security: d.Security, opts: opts,
 		builds: make(chan struct{}, opts.BuildConcurrency),
 	}
 }

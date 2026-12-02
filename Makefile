@@ -108,8 +108,8 @@ test-integration: ## Tests d'intégration Go (PostgreSQL et Redis requis)
 	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }
 	$(GO) test -race -count=1 -tags integration ./...
 
-test-docker: ## Tests Docker : client, builder et Traefik (démon Docker et `make builder` requis)
-	$(GO) test -count=1 -tags docker ./internal/infrastructure/docker/ ./internal/infrastructure/traefik/
+test-docker: ## Tests Docker : client, builder, Traefik et scanners (démon Docker et `make builder` requis)
+	$(GO) test -count=1 -tags docker ./internal/infrastructure/docker/ ./internal/infrastructure/traefik/ ./internal/infrastructure/scanner/
 
 test-e2e: ## Pipeline de bout en bout : PostgreSQL, Docker et builder requis
 	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }

@@ -54,7 +54,7 @@ curl -s http://127.0.0.1:8081/ready
 | `make test-integration` | Tests d'intégration (PostgreSQL et Redis requis) |
 | `make builder` | Crée le démon BuildKit rootless et le builder buildx `deployops` |
 | `make traefik` | Lance Traefik (configuration générée dans `var/traefik`, ports 8880/8443/8082 sur 127.0.0.1) |
-| `make test-docker` | Build isolé, Compose et Traefik sur un Docker réel |
+| `make test-docker` | Build isolé, Compose, Traefik et scanners de sécurité sur un Docker réel |
 | `make test-acme` | Émission de certificats contre Pebble (HTTP-01, DNS-01, wildcard) |
 | `make test-e2e` | Pipeline complet (PostgreSQL, Docker, builder) |
 | `make build` | Binaires `bin/deployops-api` et `bin/deployops-worker` |
@@ -146,6 +146,27 @@ pointant vers lui :
 
 Repasser ensuite à l'annuaire de production (valeur par défaut).
 
+## Analyses de sécurité (ADR-012)
+
+- L'étape `scan` du pipeline lance, selon la politique de l'application,
+  Gitleaks, Hadolint, Semgrep, Trivy, Grype et Syft, chacun dans un
+  conteneur épinglé, non root, en lecture seule, sans capacité ni socket
+  Docker (l'image est exportée par `docker save`). Les bases de
+  vulnérabilités sont mises en cache dans `$DEPLOYOPS_DATA_DIR/scan-cache`.
+- Le Security Gate (`passed`, `warning`, `failed`) applique la politique de
+  l'application (panneau « Politique de sécurité ») ; `failed` en mode
+  bloquant passe le déploiement à `blocked` avec la raison, sans jamais la
+  valeur d'un secret.
+- Rapport, constats et SBOM (CycloneDX) : page du déploiement, section
+  « Sécurité ».
+- Le premier déploiement télécharge les images des scanners (Semgrep pèse
+  ~1,6 Go) et les bases Trivy/Grype. Derrière un proxy TLS :
+  `DEPLOYOPS_SCAN_CA_FILE=/chemin/ca.pem`. Sans accès au registre Semgrep :
+  `DEPLOYOPS_SEMGREP_CONFIG=/chemin/absolu/regles.yaml`.
+- `make test-docker` exécute réellement les six scanners sur un projet
+  d'exemple (secret généré à la volée, règles Semgrep de
+  `internal/infrastructure/scanner/testdata`).
+
 ## Intégration continue
 
 `.github/workflows/ci.yml` exécute cinq jobs sans aucun secret externe :
@@ -155,10 +176,11 @@ Repasser ensuite à l'annuaire de production (valeur par défaut).
   up → down → up), CLI goose, `sqlc diff`, build des binaires.
 - **Frontend** : installation avec lockfile figé, ESLint, TypeScript, Vitest,
   build.
-- **Pipeline** : `make builder`, puis `make test-docker` (dont Traefik réel :
-  redirection HTTP → HTTPS, certificat servi) et `make test-e2e` (build d'un
-  dépôt d'exemple, déploiement Compose, vérification HTTP, redéploiement par
-  digest, build en échec).
+- **Pipeline** : `make builder`, puis `make test-docker` (Traefik réel :
+  redirection HTTP → HTTPS, certificat servi ; les six scanners sur un
+  projet d'exemple) et `make test-e2e` (build d'un dépôt d'exemple, Security
+  Gate, déploiement Compose, vérification HTTP, redéploiement par digest,
+  build en échec, déploiement bloqué par un secret).
 - **Certificats ACME** : `make test-acme` contre Pebble.
 - **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
   `recommended`, configuration dans `redocly.yaml`).

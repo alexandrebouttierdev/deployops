@@ -1,0 +1,342 @@
+{
+ "matches": [
+  {
+   "vulnerability": {
+    "id": "GO-2026-6888",
+    "dataSource": "https://github.com/andybalholm/brotli/security/advisories/GHSA-c9gr-gmg4-2vqv",
+    "namespace": "govulndb:language:go",
+    "severity": "Critical",
+    "urls": [
+     "https://github.com/andybalholm/brotli/commit/33c2a9884269798192b5ecf171288f98939dbe42",
+     "https://github.com/andybalholm/brotli/releases/tag/v1.2.7",
+     "https://github.com/google/brotli/commit/0ed4268a4401abcb4472096340477cf4af7d1a2b"
+    ],
+    "description": "In github.com/andybalholm/brotli before v1.2.7, the decompressor allocates memory for Huffman tables and block-type trees on every meta-block header without bounding the cumulative allocations relative to the input size. A small crafted brotli stream containing many empty meta-blocks with new Huffman trees can trigger hundreds of megabytes of allocations per kilobyte of input, leading to denial of service.",
+    "knownExploited": [
+     {
+      "cve": "CVE-2026-111497",
+      "vendorProject": "Google",
+      "product": "Brotli",
+      "dateAdded": "2026-10-27",
+      "requiredAction": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see URL in Notes). Follow applicable BOD 26-04 guidance for cloud services or discontinue use of the product if mitigations are unavailable. Stakeholders are responsible for evaluating each asset's internet exposure and ensuring adherence to BOD 26-04 patching guidelines.",
+      "dueDate": "2026-11-10",
+      "knownRansomwareCampaignUse": "unknown",
+      "notes": "This vulnerability affects an open-source component, third-party library, protocol, or proprietary implementation that could be used by different products. For more information, please see: https://github.com/google/brotli/releases/tag/v1.2.1; BOD 26-04: https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk; Forensics Triage Requirements: https://www.cisa.gov/news-events/directives/bod-26-04-implementation-guidance-prioritizing-security-updates-based-risk",
+      "urls": [
+       "https://nvd.nist.gov/vuln/detail/CVE-2026-111497"
+      ],
+      "cwes": [
+       "CWE-252",
+       "CWE-787"
+      ]
+     }
+    ],
+    "epss": [
+     {
+      "cve": "CVE-2026-111497",
+      "epss": 0.99987,
+      "percentile": 0.99983,
+      "date": "2026-12-01"
+     }
+    ],
+    "cwes": [
+     {
+      "cve": "CVE-2026-111497",
+      "cwe": "CWE-252",
+      "source": "cve-coordination@google.com",
+      "type": "Secondary"
+     },
+     {
+      "cve": "CVE-2026-111497",
+      "cwe": "CWE-787",
+      "source": "cve-coordination@google.com",
+      "type": "Secondary"
+     }
+    ],
+    "fix": {
+     "versions": [
+      "1.2.7"
+     ],
+     "state": "fixed",
+     "available": [
+      {
+       "version": "1.2.7",
+       "date": "2026-10-23",
+       "kind": "release"
+      }
+     ]
+    },
+    "advisories": [],
+    "risk": 98.70000000000002
+   },
+   "artifact": {
+    "id": "7abcddb3966ac648",
+    "name": "github.com/andybalholm/brotli",
+    "version": "v1.1.2-0.20250424173009-453214e765f3",
+    "type": "go-module",
+    "purl": "pkg:golang/github.com/andybalholm/brotli@v1.1.2-0.20250424173009-453214e765f3",
+    "locations": [
+     {
+      "path": "/usr/bin/gitleaks",
+      "layerID": "sha256:dfc7b3ac8b371b13f48c66581798e928c574b0d9ee1fd6204f94c81f2b73fb5a",
+      "accessPath": "/usr/bin/gitleaks",
+      "annotations": {
+       "evidence": "primary"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "CVE-2026-123158",
+    "dataSource": "https://security.alpinelinux.org/vuln/CVE-2026-123158",
+    "namespace": "alpine:distro:alpine:3.22",
+    "severity": "High",
+    "urls": [],
+    "knownExploited": [
+     {
+      "cve": "CVE-2026-123158",
+      "vendorProject": "OpenBSD",
+      "product": "OpenSSH",
+      "dateAdded": "2026-11-09",
+      "requiredAction": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see URL in Notes). Follow applicable BOD 26-04 guidance for cloud services or discontinue use of the product if mitigations are unavailable. Stakeholders are responsible for evaluating each asset's internet exposure and ensuring adherence to BOD 26-04 patching guidelines.",
+      "dueDate": "2026-11-12",
+      "knownRansomwareCampaignUse": "unknown",
+      "notes": "This vulnerability affects an open-source component, third-party library, protocol, or proprietary implementation that could be used by different products. For more information, please see: https://www.openssh.org/releasenotes.html; BOD 26-04: https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk; Forensics Triage Requirements: https://www.cisa.gov/news-events/directives/bod-26-04-implementation-guidance-prioritizing-security-updates-based-risk",
+      "urls": [
+       "https://alpinelinux.org/posts/2026-11-05-openssh-password-authentication-bypass/",
+       "https://github.com/openssh/openssh-portable/commit/4353fdc43ef646c43a8dda7025cc1a898caf1482",
+       "https://nvd.nist.gov/vuln/detail/CVE-2026-123158"
+      ],
+      "cwes": [
+       "CWE-394"
+      ]
+     }
+    ],
+    "epss": [
+     {
+      "cve": "CVE-2026-123158",
+      "epss": 0.89631,
+      "percentile": 0.99787,
+      "date": "2026-12-01"
+     }
+    ],
+    "cwes": [
+     {
+      "cve": "CVE-2026-123158",
+      "cwe": "CWE-394",
+      "source": "cve@mitre.org",
+      "type": "Secondary"
+     }
+    ],
+    "fix": {
+     "versions": [
+      "10.0_p1-r11"
+     ],
+     "state": "fixed",
+     "available": [
+      {
+       "version": "10.0_p1-r11",
+       "date": "2026-11-07",
+       "kind": "first-observed"
+      }
+     ]
+    },
+    "advisories": [],
+    "risk": 81.9
+   },
+   "artifact": {
+    "id": "73f7cac4bd5363d5",
+    "name": "openssh-client-common",
+    "version": "10.0_p1-r10",
+    "type": "apk",
+    "purl": "pkg:apk/alpine/openssh-client-common@10.0_p1-r10?arch=x86_64&distro=alpine-3.22.3&upstream=openssh",
+    "locations": [
+     {
+      "path": "/lib/apk/db/installed",
+      "layerID": "sha256:ba0d0763752bf9f166d44e0bcc8b3a4ef38e50f582e25778845897314862e113",
+      "accessPath": "/lib/apk/db/installed",
+      "annotations": {
+       "evidence": "primary"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "CVE-2026-75806",
+    "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-75806",
+    "namespace": "nvd:cpe",
+    "severity": "Medium",
+    "urls": [
+     "https://github.com/openssl/openssl/commit/04728a289a823e68137f88da016cb9ede307217d",
+     "https://github.com/openssl/openssl/commit/050b275cd671a6eed1d6457642d41a5a77aab972",
+     "https://github.com/openssl/openssl/commit/3a4589d015a9049d47b66f186cf50a8711343a1d",
+     "https://github.com/openssl/openssl/commit/5af82fefbaf2b5fec2fc0e1d87f112844902f01d",
+     "https://openssl-library.org/news/secadv/20260929.txt",
+     "https://cert-portal.siemens.com/productcert/html/ssa-457936.html"
+    ],
+    "description": "Issue summary: An established DTLS 1.2 association using an AEAD cipher suite\ncan be terminated by a single unauthenticated datagram whose encrypted\nfragment is shorter than the mandatory explicit IV and authentication tag\noverhead.\n\nImpact summary: An attacker who can send a datagram that is routed to an\nexisting DTLS 1.2 association can tear that association down without knowing\nany key material. This is a Denial of Service limited to the targeted\nassociation. There is no memory safety or confidentiality impact.\n\nCWE: CWE-1284: Improper Validation of Specified Quantity in Input\n\nDescription: In TLS 1.2 and DTLS 1.2 every record protected by an AEAD cipher\nsuite carries an explicit IV followed by the ciphertext and an authentication\ntag. When decrypting such a record the record layer passed the record length to\nthe cipher implementation before checking that the record was long enough to\ncontain the explicit IV and the tag. For a record shorter than that overhead the\ncipher implementation rejected the impossible length, and the record layer\ntreated this as an internal failure and raised a fatal internal_error alert\ninstead of treating the record as one that failed authentication.\n\nIn TLS 1.2 the same record causes a fatal internal_error alert instead of the\nexpected bad_record_mac alert. Since any undecryptable record already\nterminates a TLS connection, this is a protocol conformance issue rather than\na security issue in TLS.\n\nThe fix validates the record length against the explicit IV and tag length\nbefore any AEAD processing, so that TLS reports bad_record_mac and DTLS\nsilently discards the record.\n\nFIPS impact: no\nThe affected code is outside the FIPS module boundary.",
+    "epss": [
+     {
+      "cve": "CVE-2026-75806",
+      "epss": 0.01198,
+      "percentile": 0.68997,
+      "date": "2026-12-01"
+     }
+    ],
+    "cwes": [
+     {
+      "cve": "CVE-2026-75806",
+      "cwe": "CWE-1284",
+      "source": "openssl-security@openssl.org",
+      "type": "Secondary"
+     }
+    ],
+    "fix": {
+     "versions": [],
+     "state": "unknown"
+    },
+    "advisories": [],
+    "risk": 0.61697
+   },
+   "artifact": {
+    "id": "0c136379f9f2f90a",
+    "name": "libcrypto3",
+    "version": "3.5.5-r0",
+    "type": "apk",
+    "purl": "pkg:apk/alpine/libcrypto3@3.5.5-r0?arch=x86_64&distro=alpine-3.22.3&upstream=openssl",
+    "locations": [
+     {
+      "path": "/lib/apk/db/installed",
+      "layerID": "sha256:ba0d0763752bf9f166d44e0bcc8b3a4ef38e50f582e25778845897314862e113",
+      "accessPath": "/lib/apk/db/installed",
+      "annotations": {
+       "evidence": "primary"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "CVE-2026-42768",
+    "dataSource": "https://security.alpinelinux.org/vuln/CVE-2026-42768",
+    "namespace": "alpine:distro:alpine:3.22",
+    "severity": "Low",
+    "urls": [],
+    "epss": [
+     {
+      "cve": "CVE-2026-42768",
+      "epss": 0.00801,
+      "percentile": 0.578,
+      "date": "2026-12-01"
+     }
+    ],
+    "cwes": [
+     {
+      "cve": "CVE-2026-42768",
+      "cwe": "CWE-514",
+      "source": "openssl-security@openssl.org",
+      "type": "Secondary"
+     }
+    ],
+    "fix": {
+     "versions": [
+      "3.5.7-r0"
+     ],
+     "state": "fixed",
+     "available": [
+      {
+       "version": "3.5.7-r0",
+       "date": "2026-06-11",
+       "kind": "first-observed"
+      }
+     ]
+    },
+    "advisories": [],
+    "risk": 0.268335
+   },
+   "artifact": {
+    "id": "0c136379f9f2f90a",
+    "name": "libcrypto3",
+    "version": "3.5.5-r0",
+    "type": "apk",
+    "purl": "pkg:apk/alpine/libcrypto3@3.5.5-r0?arch=x86_64&distro=alpine-3.22.3&upstream=openssl",
+    "locations": [
+     {
+      "path": "/lib/apk/db/installed",
+      "layerID": "sha256:ba0d0763752bf9f166d44e0bcc8b3a4ef38e50f582e25778845897314862e113",
+      "accessPath": "/lib/apk/db/installed",
+      "annotations": {
+       "evidence": "primary"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "CVE-2026-120666",
+    "dataSource": "https://security.alpinelinux.org/vuln/CVE-2026-120666",
+    "namespace": "alpine:distro:alpine:3.22",
+    "severity": "Unknown",
+    "urls": [],
+    "cwes": [
+     {
+      "cve": "CVE-2026-120666",
+      "cwe": "CWE-345",
+      "source": "openssl-security@openssl.org",
+      "type": "Secondary"
+     }
+    ],
+    "fix": {
+     "versions": [
+      "3.5.10-r0"
+     ],
+     "state": "fixed",
+     "available": [
+      {
+       "version": "3.5.10-r0",
+       "date": "2026-12-02",
+       "kind": "first-observed"
+      }
+     ]
+    },
+    "advisories": [],
+    "risk": 0
+   },
+   "artifact": {
+    "id": "0c136379f9f2f90a",
+    "name": "libcrypto3",
+    "version": "3.5.5-r0",
+    "type": "apk",
+    "purl": "pkg:apk/alpine/libcrypto3@3.5.5-r0?arch=x86_64&distro=alpine-3.22.3&upstream=openssl",
+    "locations": [
+     {
+      "path": "/lib/apk/db/installed",
+      "layerID": "sha256:ba0d0763752bf9f166d44e0bcc8b3a4ef38e50f582e25778845897314862e113",
+      "accessPath": "/lib/apk/db/installed",
+      "annotations": {
+       "evidence": "primary"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "source": {
+  "type": "image"
+ },
+ "distro": {
+  "name": "alpine",
+  "version": "3.22.3",
+  "idLike": []
+ },
+ "descriptor": {
+  "name": "grype",
+  "version": "0.121.3"
+ }
+}

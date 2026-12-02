@@ -28,6 +28,7 @@ type Dependencies struct {
 	Webhooks       WebhookService
 	Domains        DomainService
 	DNSProviders   DNSProviderService
+	Security       SecurityService
 	// Challenges serves ACME HTTP-01 answers (public route).
 	Challenges ChallengeService
 	// WebhookLimiter throttles webhook deliveries per client IP.
@@ -150,6 +151,15 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.POST("/domains/:id/primary", h.action(deps.Domains.SetPrimary))
 		authed.POST("/domains/:id/dns-check", h.action(deps.Domains.CheckDNS))
 		authed.POST("/domains/:id/certificate", h.action(deps.Domains.RequestCertificate))
+	}
+
+	if deps.Security != nil {
+		h := &securityHandlers{svc: deps.Security, logger: deps.Logger}
+		authed.GET("/applications/:id/security-policy", h.getPolicy)
+		authed.PUT("/applications/:id/security-policy", h.putPolicy)
+		authed.GET("/deployments/:id/security", h.report)
+		authed.GET("/deployments/:id/security/findings", h.findings)
+		authed.GET("/deployments/:id/sbom", h.sbom)
 	}
 
 	if deps.DNSProviders != nil {

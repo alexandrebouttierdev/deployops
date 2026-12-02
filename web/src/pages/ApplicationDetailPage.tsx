@@ -9,6 +9,7 @@ import { VariablesPanel } from "@/features/applications/VariablesPanel";
 import { WebhookPanel } from "@/features/applications/WebhookPanel";
 import { DeploymentsPanel } from "@/features/deployments/DeploymentsPanel";
 import { DomainsPanel } from "@/features/domains/DomainsPanel";
+import { SecurityPolicyPanel } from "@/features/security/SecurityPolicyPanel";
 import { can } from "@/features/auth/schemas";
 import { useCurrentUser } from "@/features/auth/session";
 import { ApiError } from "@/lib/api/client";
@@ -68,6 +69,7 @@ export function ApplicationDetailPage() {
         <EnvironmentsPanel app={app} canWrite={canWrite} />
         <DomainsPanel app={app} canWrite={can(user, "domains:write")} />
         <VariablesPanel app={app} canWrite={canWrite} />
+        <SecurityPolicyPanel app={app} canWrite={canWrite} />
         <WebhookPanel app={app} canWrite={canWrite} />
         <SettingsPanel app={app} canWrite={canWrite} />
         {canWrite && <DeleteApplication app={app} />}
