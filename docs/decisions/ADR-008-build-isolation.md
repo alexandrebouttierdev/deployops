@@ -84,6 +84,21 @@ Essais réalisés sur Docker Engine 29.9 / buildx 0.39 / BuildKit 0.35 :
 Un dépassement de durée annule le build et fait échouer le déploiement avec
 un message explicite.
 
+### Prérequis de l'hôte
+
+BuildKit rootless crée des espaces de noms utilisateur. Ubuntu 23.10 et
+suivantes l'interdisent par défaut aux processus non confinés par AppArmor
+(`kernel.apparmor_restrict_unprivileged_userns=1`) : le démon de build ne
+démarre alors pas. Deux options :
+
+- autoriser les espaces de noms utilisateur
+  (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`, rendu persistant
+  dans `/etc/sysctl.d/`) ; c'est ce que fait la CI ;
+- ou installer un profil AppArmor dédié au démon de build qui autorise
+  `userns` (plus restrictif, à fournir avec l'installation en phase 6).
+
+`make builder` affiche les logs du démon et signale ce cas en cas d'échec.
+
 ### Proxy TLS d'entreprise
 
 Si l'accès aux registres passe par un proxy qui réécrit TLS, le bundle

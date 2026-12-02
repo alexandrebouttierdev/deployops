@@ -39,7 +39,10 @@ docker run --detach --name "$NAME" --restart unless-stopped \
 
 docker buildx rm "$BUILDER" >/dev/null 2>&1 || true
 for _ in $(seq 1 20); do
-  if docker buildx create --name "$BUILDER" --driver remote "tcp://127.0.0.1:$PORT" --bootstrap >/dev/null 2>&1; then
+  if ! docker container inspect --format '{{.State.Running}}' "$NAME" 2>/dev/null | grep -q true; then
+    break
+  fi
+  if timeout 15 docker buildx create --name "$BUILDER" --driver remote "tcp://127.0.0.1:$PORT" --bootstrap >/dev/null 2>&1; then
     echo "Builder « $BUILDER » prêt (conteneur $NAME, image $IMAGE)."
     docker inspect "$NAME" --format 'privilégié={{.HostConfig.Privileged}} utilisateur={{.Config.User}} mémoire={{.HostConfig.Memory}}'
     exit 0
@@ -47,5 +50,10 @@ for _ in $(seq 1 20); do
   docker buildx rm "$BUILDER" >/dev/null 2>&1 || true
   sleep 1
 done
-echo "Le démon de build ne répond pas : docker logs $NAME" >&2
+echo "Le démon de build ne répond pas. Dernières lignes de $NAME :" >&2
+docker logs --tail 30 "$NAME" >&2 || true
+if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == "1" ]]; then
+  echo "Ce système (Ubuntu ≥ 23.10) interdit les espaces de noms utilisateur non privilégiés," >&2
+  echo "nécessaires à BuildKit rootless : voir ADR-008, section « Prérequis de l'hôte »." >&2
+fi
 exit 1

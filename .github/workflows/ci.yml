@@ -136,6 +136,11 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Ubuntu 24.04 restreint les espaces de noms utilisateur des processus
+      # non confinés par AppArmor ; BuildKit rootless en a besoin (ADR-008).
+      - name: Autoriser les espaces de noms utilisateur
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Builder BuildKit rootless (ADR-008)
         env:
           BUILDKIT_MEMORY: 2g
