@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestWrapKeepsCauseOutOfMessage(t *testing.T) {
@@ -34,5 +35,12 @@ func TestAsFindsErrorThroughWrapping(t *testing.T) {
 func TestAsReturnsFalseForPlainErrors(t *testing.T) {
 	if _, ok := As(errors.New("boom")); ok {
 		t.Fatal("As must not match a plain error")
+	}
+}
+
+func TestRateLimited(t *testing.T) {
+	err := RateLimited("Trop de tentatives.", 30*time.Second)
+	if err.Kind != KindRateLimited || err.RetryAfter != 30*time.Second || err.Message != "Trop de tentatives." {
+		t.Fatalf("RateLimited = %+v", err)
 	}
 }
