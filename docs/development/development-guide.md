@@ -53,6 +53,7 @@ curl -s http://127.0.0.1:8081/ready
 | `make build` | Binaires `bin/deployops-api` et `bin/deployops-worker` |
 | `make web-install` | Installe les dépendances frontend (lockfile figé) |
 | `make web-lint` / `make web-typecheck` / `make web-test` / `make web-build` | Frontend |
+| `make openapi-lint` | Valide `api/openapi.yaml` |
 | `make check` | Toutes les vérifications exécutées par la CI |
 
 ## Administrateur initial
@@ -74,13 +75,15 @@ nécessaire pour que le navigateur renvoie le cookie de session.
 
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute deux jobs sans aucun secret externe :
+`.github/workflows/ci.yml` exécute trois jobs sans aucun secret externe :
 
 - **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
   des conteneurs de service PostgreSQL et Redis (dont migrations
   up → down → up), CLI goose, `sqlc diff`, build des binaires.
 - **Frontend** : installation avec lockfile figé, ESLint, TypeScript, Vitest,
   build.
+- **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
+  `recommended`, configuration dans `redocly.yaml`).
 
 Les actions GitHub sont épinglées par SHA de commit.
 

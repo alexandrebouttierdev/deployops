@@ -15,6 +15,7 @@ WEB_DIR     := web
 
 GOOSE_VERSION := v3.30.2
 SQLC_IMAGE    := sqlc/sqlc:1.31.1
+REDOCLY_VERSION := 2.78.0
 # goose limité au pilote PostgreSQL.
 GOOSE_TAGS := no_clickhouse,no_libsql,no_mssql,no_mysql,no_sqlite3,no_vertica,no_ydb
 GOOSE      := $(GO) run -tags $(GOOSE_TAGS) github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir migrations
@@ -123,10 +124,16 @@ web-test: ## Tests Vitest
 web-build: ## Build de production du frontend
 	cd $(WEB_DIR) && $(PNPM) build
 
+## ---------------------------------------------------------------- Contrat API
+
+.PHONY: openapi-lint
+openapi-lint: ## Valide api/openapi.yaml (Redocly, règles recommandées)
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint --format=stylish api/openapi.yaml
+
 ## ---------------------------------------------------------------- Global
 
 .PHONY: check clean
-check: fmt-check vet test sqlc-check build web-lint web-typecheck web-test web-build ## Vérifications exécutées par la CI (hors intégration)
+check: fmt-check vet test sqlc-check build openapi-lint web-lint web-typecheck web-test web-build ## Vérifications exécutées par la CI (hors intégration)
 
 clean: ## Supprime les artefacts de build
 	rm -rf $(BIN_DIR) $(WEB_DIR)/dist
