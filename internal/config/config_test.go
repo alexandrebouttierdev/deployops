@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -11,7 +12,11 @@ import (
 	"deployops/internal/logging"
 )
 
-const testDSN = "postgres://u:p@localhost:5432/db"
+const (
+	testDSN = "postgres://u:p@localhost:5432/db"
+	// testKey is 32 zero bytes: a test value only.
+	testKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+)
 
 // env returns a lookup function backed by vars, keys given without prefix.
 // DATABASE_URL defaults to testDSN unless vars sets it (an empty value unsets it).
@@ -23,6 +28,9 @@ func env(vars map[string]string) func(string) (string, bool) {
 		}
 		if key == "DATABASE_URL" {
 			return testDSN, true
+		}
+		if key == "ENCRYPTION_KEY" {
+			return testKey, true
 		}
 		return "", false
 	}
@@ -229,5 +237,50 @@ func TestAuthValidation(t *testing.T) {
 				t.Fatalf("error = %v, want one about %s", err, name)
 			}
 		})
+	}
+}
+
+func TestEncryptionKeys(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"ENCRYPTION_PREVIOUS_KEYS": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=, AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Encryption.Key) != 32 || len(cfg.Encryption.PreviousKeys) != 2 || cfg.Encryption.PreviousKeys[1][0] != 2 {
+		t.Fatalf("encryption = %d bytes, %d previous", len(cfg.Encryption.Key), len(cfg.Encryption.PreviousKeys))
+	}
+
+	for name, vars := range map[string]map[string]string{
+		"ENCRYPTION_KEY":           {"ENCRYPTION_KEY": "c2hvcnQ="},
+		"ENCRYPTION_PREVIOUS_KEYS": {"ENCRYPTION_PREVIOUS_KEYS": "nope"},
+	} {
+		if _, err := Load(env(vars)); err == nil || !strings.Contains(err.Error(), Prefix+name) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+}
+
+func TestEncryptionKeyRequired(t *testing.T) {
+	_, err := Load(env(map[string]string{"ENCRYPTION_KEY": ""}))
+	if err == nil || !strings.Contains(err.Error(), "ENCRYPTION_KEY") {
+		t.Fatalf("missing key = %v", err)
+	}
+}
+
+func TestLogValueHidesEncryptionKeys(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	slog.New(slog.NewJSONHandler(&b, nil)).Info("cfg", "config", cfg)
+	if strings.Contains(b.String(), testKey[:10]) || !strings.Contains(b.String(), `"key_set":true`) {
+		t.Fatalf("log = %s", b.String())
+	}
+	for _, s := range []string{fmt.Sprintf("%v", cfg), fmt.Sprintf("%+v", cfg), fmt.Sprintf("%#v", cfg)} {
+		if strings.Contains(s, "[0 0 0") || strings.Contains(s, "0x0, 0x0") {
+			t.Fatalf("formatting leaks the key: %s", s)
+		}
 	}
 }

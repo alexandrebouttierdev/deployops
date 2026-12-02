@@ -16,7 +16,7 @@ goose est exécuté via `go run …/goose@v3.30.2` et sqlc via l'image
 ## Démarrage rapide
 
 ```bash
-cp .env.example .env          # valeurs de développement, aucun secret réel
+make env                      # .env de développement + clé de chiffrement générée
 make dev-up                   # PostgreSQL + Redis
 make migrate-up               # applique les migrations
 make create-admin email=admin@example.com   # administrateur initial (mot de passe demandé)

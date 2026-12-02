@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"deployops/internal/infrastructure/encryption"
 	"deployops/internal/logging"
 )
 
@@ -30,9 +31,28 @@ type Config struct {
 	Redis    RedisConfig
 	Worker   WorkerConfig
 	Auth     AuthConfig
+	// Encryption holds the keys protecting secrets at rest (ADR-005).
+	Encryption EncryptionConfig
 	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
 	// empty when unknown. It is trusted as a browser origin.
 	PublicURL string
+}
+
+type EncryptionConfig struct {
+	// Key is the current 32-byte master key.
+	Key []byte
+	// PreviousKeys are accepted for decryption only, during a rotation.
+	PreviousKeys [][]byte
+}
+
+// String, GoString and MarshalJSON never reveal keys.
+func (e EncryptionConfig) String() string               { return redacted }
+func (e EncryptionConfig) GoString() string             { return redacted }
+func (e EncryptionConfig) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
+
+// LogValue never reveals keys.
+func (e EncryptionConfig) LogValue() slog.Value {
+	return slog.GroupValue(slog.Bool("key_set", len(e.Key) > 0), slog.Int("previous_keys", len(e.PreviousKeys)))
 }
 
 type AuthConfig struct {
@@ -136,6 +156,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Auth.SessionIdleTimeout = l.duration("SESSION_IDLE_TIMEOUT", 12*time.Hour)
 	cfg.Auth.CookieSecure = l.bool("SESSION_COOKIE_SECURE", true)
 	cfg.Auth.HashConcurrency = l.int("AUTH_HASH_CONCURRENCY", 2, 1, 64)
+	cfg.Encryption = l.encryption()
+
 	if cfg.Auth.SessionIdleTimeout > cfg.Auth.SessionTTL {
 		l.fail("SESSION_IDLE_TIMEOUT", "must not exceed %sSESSION_TTL (%s)", Prefix, cfg.Auth.SessionTTL)
 	}
@@ -161,6 +183,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("session_ttl", c.Auth.SessionTTL.String()),
 		slog.String("session_idle_timeout", c.Auth.SessionIdleTimeout.String()),
 		slog.Bool("session_cookie_secure", c.Auth.CookieSecure),
+		slog.Any("encryption", c.Encryption),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),
 		slog.String("redis_addr", c.Redis.Addr),
@@ -275,6 +298,33 @@ func (l *loader) prefixes(name string) []string {
 		out = append(out, item)
 	}
 	return out
+}
+
+// encryption reads ENCRYPTION_KEY (required) and ENCRYPTION_PREVIOUS_KEYS
+// (comma separated), both base64, both accepting the _FILE variant.
+func (l *loader) encryption() EncryptionConfig {
+	var e EncryptionConfig
+	raw := l.secret("ENCRYPTION_KEY", true)
+	if raw != "" {
+		k, err := encryption.ParseKey(raw.Reveal())
+		if err != nil {
+			l.fail("ENCRYPTION_KEY", "%v (generate one with: deployops-api generate-encryption-key)", err)
+		}
+		e.Key = k
+	}
+	prev := l.secret("ENCRYPTION_PREVIOUS_KEYS", false)
+	for i, item := range strings.Split(prev.Reveal(), ",") {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		k, err := encryption.ParseKey(item)
+		if err != nil {
+			l.fail("ENCRYPTION_PREVIOUS_KEYS", "key %d: %v", i+1, err)
+			continue
+		}
+		e.PreviousKeys = append(e.PreviousKeys, k)
+	}
+	return e
 }
 
 func (l *loader) bool(name string, def bool) bool {

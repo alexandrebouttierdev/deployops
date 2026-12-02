@@ -93,7 +93,7 @@ Détails : [vue d'ensemble](docs/architecture/overview.md) ·
 ```bash
 git clone https://github.com/alexandrebouttierdev/deployops.git
 cd deployops
-cp .env.example .env     # valeurs de développement, aucun secret réel
+make env                 # .env de développement + clé de chiffrement générée
 
 make dev-up              # PostgreSQL et Redis
 make migrate-up          # schéma de la base

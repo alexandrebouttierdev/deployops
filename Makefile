@@ -27,6 +27,15 @@ GO_BUILD_FLAGS := -trimpath -ldflags "-s -w"
 help: ## Affiche cette aide
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
+## ---------------------------------------------------------------- Environnement
+
+.PHONY: env
+env: ## Crée .env depuis .env.example avec une clé de chiffrement générée
+	@test ! -e .env || { echo ".env existe déjà : rien n'est modifié" >&2; exit 1; }
+	@key="$$($(GO) run ./cmd/api generate-encryption-key)" && \
+		sed "s|^DEPLOYOPS_ENCRYPTION_KEY=.*|DEPLOYOPS_ENCRYPTION_KEY=$$key|" .env.example > .env && \
+		chmod 600 .env && echo ".env créé (clé de chiffrement générée, permissions 600)"
+
 ## ---------------------------------------------------------------- Services
 
 .PHONY: dev-up dev-down dev-reset dev-logs

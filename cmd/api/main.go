@@ -16,6 +16,7 @@ import (
 	"deployops/internal/delivery/probe"
 	"deployops/internal/domain/session"
 	"deployops/internal/httpserver"
+	"deployops/internal/infrastructure/encryption"
 	"deployops/internal/infrastructure/password"
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/infrastructure/ratelimit"
@@ -37,6 +38,7 @@ const usage = `Usage:
   deployops-api                          start the API server
   deployops-api create-admin --email E   create the initial administrator
                                          (password read from standard input)
+  deployops-api generate-encryption-key  print a new random encryption key
 `
 
 func main() {
@@ -44,6 +46,11 @@ func main() {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "create-admin":
 		err = runCreateAdmin(os.Args[2:], os.Stdin, os.Stderr)
+	case len(os.Args) == 2 && os.Args[1] == "generate-encryption-key":
+		var key string
+		if key, err = encryption.GenerateKey(nil); err == nil {
+			fmt.Println(key)
+		}
 	case len(os.Args) > 1:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
