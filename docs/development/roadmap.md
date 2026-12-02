@@ -20,21 +20,21 @@ Légende : `[x]` fait · `[ ]` à faire
 | [x] Environnement de dev : `compose.yaml`, `.env.example`, `Makefile` | `make dev-up && make migrate-up && make test` |
 | [x] CI GitHub Actions sans secrets | Pipeline verte sur `dev` |
 
-## Phase 1 — Fondations (fin)
+## Phase 1 — Fondations (fin) — [ADR-004](../decisions/ADR-004-authentication.md)
 
 | Tâche | Vérification |
 |---|---|
-| [ ] ADR authentification : sessions, CSRF, création de l'administrateur initial | ADR validé |
-| [ ] Domaine `user` (rôles Administrator/Developer/Viewer) | Tests unitaires du domaine |
-| [ ] Hash Argon2id, création de session (jeton aléatoire, hash stocké) | Tests unitaires |
-| [ ] `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | Tests HTTP + intégration |
-| [ ] Cookie `HttpOnly`/`Secure`/`SameSite`, protection CSRF | Tests HTTP |
-| [ ] Limitation de débit sur `/auth/login` | Test HTTP |
-| [ ] Expiration, révocation et purge des sessions | Tests d'intégration |
-| [ ] Service d'autorisation par rôle | Tests des règles d'autorisation |
-| [ ] Commande de création de l'administrateur initial | Test + documentation |
-| [ ] Frontend : connexion réelle, garde de routes, déconnexion | Tests Vitest |
-| [ ] Contrat OpenAPI des routes d'authentification | Lint OpenAPI en CI |
+| [x] ADR authentification : sessions, CSRF, création de l'administrateur initial | ADR validé |
+| [x] Domaine `user` (rôles Administrator/Developer/Viewer) | Tests unitaires du domaine |
+| [x] Hash Argon2id, création de session (jeton aléatoire, hash stocké) | Tests unitaires |
+| [x] `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | Tests HTTP + intégration |
+| [x] Cookie `HttpOnly`/`Secure`/`SameSite`, protection CSRF | Tests HTTP |
+| [x] Limitation de débit sur `/auth/login` | Test HTTP |
+| [x] Expiration, révocation et purge des sessions | Tests d'intégration |
+| [x] Service d'autorisation par rôle | Tests des règles d'autorisation |
+| [x] Commande de création de l'administrateur initial | Test + documentation |
+| [x] Frontend : connexion réelle, garde de routes, déconnexion | Tests Vitest |
+| [x] Contrat OpenAPI des routes d'authentification | Lint OpenAPI en CI |
 
 ## Phase 2 — Applications et Git
 

@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/React-19-0B6E69?logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/PostgreSQL-18-0B6E69?logo=postgresql&logoColor=white" alt="PostgreSQL 18">
   <img src="https://img.shields.io/badge/Redis-8-0B6E69?logo=redis&logoColor=white" alt="Redis 8">
-  <img src="https://img.shields.io/badge/statut-socle%20technique-9A6614" alt="Statut : socle technique">
+  <img src="https://img.shields.io/badge/statut-phase%201%20%E2%80%94%20authentification-9A6614" alt="Statut : phase 1, authentification">
 </p>
 
 <p align="center">
@@ -31,7 +31,8 @@ l'infrastructure, les secrets et les données.
 
 > [!NOTE]
 > Le projet est en cours de construction. Le **socle technique** (API, Worker,
-> base de données, file de tâches, interface, CI) est en place ; les
+> base de données, file de tâches, interface, CI) et l'**authentification**
+> (sessions, rôles, CSRF, limitation de débit) sont en place ; les
 > fonctionnalités métier arrivent module par module, selon la
 > [roadmap](docs/development/roadmap.md).
 
@@ -96,6 +97,7 @@ cp .env.example .env     # valeurs de développement, aucun secret réel
 
 make dev-up              # PostgreSQL et Redis
 make migrate-up          # schéma de la base
+make create-admin email=admin@example.com   # premier compte (mot de passe saisi sans écho)
 ```
 
 Puis, dans trois terminaux :
@@ -113,12 +115,15 @@ $ curl -s http://127.0.0.1:8080/ready
 {"status":"ready","checks":[{"name":"postgres","status":"up"},{"name":"redis","status":"up"}]}
 ```
 
+Ouvrez ensuite http://127.0.0.1:5173 et connectez-vous avec le compte créé.
+
 ## Commandes utiles
 
 | Commande | Effet |
 |---|---|
 | `make help` | Liste toutes les commandes |
-| `make check` | Formatage, `go vet`, tests, code sqlc à jour, build, lint et tests frontend |
+| `make check` | Formatage, `go vet`, tests, code sqlc à jour, build, lint OpenAPI, lint et tests frontend |
+| `make create-admin email=…` | Crée l'administrateur initial |
 | `make test-integration` | Tests sur PostgreSQL et Redis réels |
 | `make migrate-create name=add_xxx` | Nouvelle migration SQL |
 | `make sqlc` | Régénère le code d'accès aux données |
@@ -131,11 +136,11 @@ $ curl -s http://127.0.0.1:8080/ready
 cmd/                 Points d'entrée : api, worker
 internal/
   config/            Configuration centralisée et validée
-  domain/            Règles et erreurs métier (bibliothèque standard uniquement)
+  domain/            Règles métier : utilisateurs, sessions, autorisations (stdlib + uuid)
   usecase/           Cas d'usage
-  delivery/          HTTP (Gin) et sondes de santé
+  delivery/          HTTP (Gin), tâches Asynq et sondes de santé
   repository/        PostgreSQL (pgx, code sqlc)
-  infrastructure/    Redis, Asynq — puis Docker, Traefik, Git…
+  infrastructure/    Redis, Asynq, Argon2id, limitation de débit — puis Docker, Traefik, Git…
 migrations/          Migrations SQL versionnées (goose)
 queries/             Requêtes SQL sources de sqlc
 api/openapi.yaml     Contrat HTTP

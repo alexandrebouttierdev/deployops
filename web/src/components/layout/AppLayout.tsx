@@ -1,5 +1,6 @@
 import { Boxes, Gauge, Settings2, type LucideIcon } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
+import { UserMenu } from "@/features/auth/UserMenu";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "./Wordmark";
 
@@ -54,6 +55,7 @@ export function AppLayout() {
             ))}
           </ul>
         </nav>
+        <UserMenu />
         <p className="hidden border-t border-ink-line px-5 py-4 text-xs text-ink-muted md:block">
           Version {__APP_VERSION__}
         </p>

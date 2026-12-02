@@ -8,6 +8,8 @@ export function loginErrorMessage(error: unknown): string {
       return "Le serveur DeployOps ne répond pas. Vérifiez que l'API est démarrée, puis réessayez.";
     case "UNAUTHORIZED":
       return "Adresse e-mail ou mot de passe incorrect.";
+    case "RATE_LIMITED":
+      return "Trop de tentatives de connexion. Patientez quelques instants avant de réessayer.";
     case "NOT_FOUND":
       return "La connexion n'est pas encore disponible sur ce serveur.";
     default:

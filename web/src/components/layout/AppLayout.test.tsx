@@ -1,22 +1,22 @@
 import { screen, within } from "@testing-library/react";
-import { jsonResponse, renderRoute } from "@/test/render";
+import { mockApi, renderRoute } from "@/test/render";
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonResponse(200, { status: "ready", checks: [] }))));
+  mockApi();
 });
 
 describe("AppLayout", () => {
-  it("marks the current page in the navigation", () => {
+  it("marks the current page in the navigation", async () => {
     renderRoute("/applications");
 
-    const nav = screen.getByRole("navigation", { name: "Navigation principale" });
+    const nav = await screen.findByRole("navigation", { name: "Navigation principale" });
     expect(within(nav).getByRole("link", { name: "Applications" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Tableau de bord" })).not.toHaveAttribute("aria-current");
   });
 
   it("navigates between pages", async () => {
     const { user } = renderRoute("/");
-    expect(screen.getByRole("heading", { level: 1, name: "Tableau de bord" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Tableau de bord" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Applications" }));
     expect(screen.getByRole("heading", { level: 1, name: "Applications" })).toBeInTheDocument();
@@ -27,8 +27,14 @@ describe("AppLayout", () => {
     expect(screen.getByText("/api/v1")).toBeInTheDocument();
   });
 
-  it("shows a not found page for unknown addresses", () => {
+  it("shows the signed-in user and role", async () => {
+    renderRoute("/");
+    expect(await screen.findByText("admin@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Administrateur")).toBeInTheDocument();
+  });
+
+  it("shows a not found page for unknown addresses", async () => {
     renderRoute("/does-not-exist");
-    expect(screen.getByRole("heading", { level: 1, name: "Page introuvable" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Page introuvable" })).toBeInTheDocument();
   });
 });
