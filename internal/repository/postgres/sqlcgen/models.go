@@ -10,6 +10,30 @@ import (
 	"github.com/google/uuid"
 )
 
+type Application struct {
+	ID              uuid.UUID
+	Slug            string
+	Name            string
+	Description     string
+	RepositoryID    uuid.UUID
+	BuildContext    string
+	DockerfilePath  string
+	ContainerPort   int32
+	HealthCheckPath string
+	CreatedBy       uuid.NullUUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type ApplicationEnvironment struct {
+	ApplicationID uuid.UUID
+	Environment   string
+	Branch        string
+	AutoDeploy    bool
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type GitConnection struct {
 	ID                uuid.UUID
 	Provider          string

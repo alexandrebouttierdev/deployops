@@ -128,12 +128,14 @@ func run() error {
 	if o := cfg.PublicOrigin(); o != "" {
 		origins = append(origins, o)
 	}
+	gitConnections := wiring.GitConnections(cfg, pool, keys, logger)
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,
 		Probe:          probe.NewHandler(healthSvc, logger),
 		Auth:           authSvc,
 		Cookie:         httpapi.CookieConfig{Secure: cfg.Auth.CookieSecure},
-		GitConnections: wiring.GitConnections(cfg, pool, keys, logger),
+		GitConnections: gitConnections,
+		Applications:   wiring.Applications(pool, gitConnections, logger),
 		TrustedProxies: cfg.API.TrustedProxies,
 		TrustedOrigins: origins,
 	})

@@ -461,7 +461,7 @@ func TestDelete(t *testing.T) {
 }
 
 func TestRateLimitedProvider(t *testing.T) {
-	err := providerError(git.GitHub, git.ErrRateLimited)
+	err := ProviderError(git.GitHub, git.ErrRateLimited)
 	e, ok := apperror.As(err)
 	if !ok || e.Kind != apperror.KindRateLimited || e.RetryAfter != time.Minute || !errors.Is(err, git.ErrRateLimited) {
 		t.Fatalf("providerError = %v", err)

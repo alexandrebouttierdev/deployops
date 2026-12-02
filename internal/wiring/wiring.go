@@ -13,6 +13,7 @@ import (
 	"deployops/internal/infrastructure/encryption"
 	"deployops/internal/infrastructure/gitprovider"
 	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/apps"
 	"deployops/internal/usecase/gitconn"
 )
 
@@ -33,4 +34,9 @@ func GitConnections(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyr
 	}
 	return gitconn.NewService(postgres.NewGitConnections(pool), keys, factory,
 		logger.With("component", "git"), gitconn.Options{AllowInsecureHTTP: cfg.Git.AllowInsecureHTTP})
+}
+
+// Applications builds the application use case.
+func Applications(pool *pgxpool.Pool, gitConnections *gitconn.Service, logger *slog.Logger) *apps.Service {
+	return apps.NewService(postgres.NewApplications(pool), gitConnections, logger.With("component", "applications"), nil)
 }

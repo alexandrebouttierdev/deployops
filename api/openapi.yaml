@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -30,6 +30,8 @@ tags:
     description: Connexion, session et utilisateur courant
   - name: git
     description: Connexions GitHub et GitLab, dépôts et branches (ADR-006)
+  - name: applications
+    description: Applications et environnements logiques (ADR-007)
 paths:
   /health:
     get:
@@ -432,8 +434,213 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/applications:
+    get:
+      tags: [applications]
+      operationId: listApplications
+      summary: Liste paginée des applications
+      description: Permission `applications:read`. Triée par nom.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: search
+          in: query
+          description: Sous-chaîne du nom ou du slug, sans tenir compte de la casse.
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: Une page d'applications
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, per_page, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Application"
+                  page:
+                    type: integer
+                  per_page:
+                    type: integer
+                  total:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [applications]
+      operationId: createApplication
+      summary: Crée une application
+      description: |
+        Permission `applications:write`. Le dépôt et chaque branche sont
+        vérifiés auprès du fournisseur. Sans environnement, `production` est
+        créé sur la branche par défaut du dépôt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApplicationRequest"
+      responses:
+        "201":
+          description: Application créée
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/applications/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [applications]
+      operationId: getApplication
+      summary: Détail d'une application
+      responses:
+        "200":
+          description: Application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [applications]
+      operationId: updateApplication
+      summary: Modifie une application
+      description: Seuls les champs présents changent. Le slug et le dépôt sont immuables.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateApplicationRequest"
+      responses:
+        "200":
+          description: Application modifiée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [applications]
+      operationId: deleteApplication
+      summary: Supprime une application, ses environnements et ses variables
+      responses:
+        "204":
+          description: Application supprimée
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/environments/{environment}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+    put:
+      tags: [applications]
+      operationId: putApplicationEnvironment
+      summary: Crée ou modifie un environnement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [branch]
+              properties:
+                branch:
+                  type: string
+                  maxLength: 255
+                auto_deploy:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Application avec l'environnement à jour
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags: [applications]
+      operationId: deleteApplicationEnvironment
+      summary: Supprime un environnement (pas le dernier)
+      responses:
+        "204":
+          description: Environnement supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   parameters:
+    EnvironmentName:
+      name: environment
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/EnvironmentName"
     ResourceID:
       name: id
       in: path
@@ -659,6 +866,144 @@ components:
           type: string
         protected:
           type: boolean
+    EnvironmentName:
+      type: string
+      enum: [development, staging, production]
+    EnvironmentConfig:
+      type: object
+      required: [environment, branch, auto_deploy, compose_project, updated_at]
+      properties:
+        environment:
+          $ref: "#/components/schemas/EnvironmentName"
+        branch:
+          type: string
+        auto_deploy:
+          type: boolean
+        compose_project:
+          type: string
+          description: Nom du projet et du réseau Compose, `dop-<slug>-<environment>`.
+          examples: [dop-mon-api-production]
+        updated_at:
+          type: string
+          format: date-time
+    Application:
+      type: object
+      required: [id, slug, name, description, repository, build_context, dockerfile_path, container_port, health_check_path, environments, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"
+        name:
+          type: string
+        description:
+          type: string
+        repository:
+          type: object
+          required: [git_connection_id, external_id, full_name, default_branch, web_url]
+          properties:
+            git_connection_id:
+              type: string
+              format: uuid
+            external_id:
+              type: string
+            full_name:
+              type: string
+            default_branch:
+              type: string
+            web_url:
+              type: string
+        build_context:
+          type: string
+        dockerfile_path:
+          type: string
+        container_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        health_check_path:
+          type: string
+        environments:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvironmentConfig"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateApplicationRequest:
+      type: object
+      additionalProperties: false
+      required: [name, git_connection_id, repository_external_id, container_port]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          description: Dérivé du nom s'il est absent. Immuable.
+          pattern: "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"
+        description:
+          type: string
+          maxLength: 500
+        git_connection_id:
+          type: string
+          format: uuid
+        repository_external_id:
+          type: string
+        build_context:
+          type: string
+          default: "."
+        dockerfile_path:
+          type: string
+          default: Dockerfile
+        container_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        health_check_path:
+          type: string
+        environments:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [environment, branch]
+            properties:
+              environment:
+                $ref: "#/components/schemas/EnvironmentName"
+              branch:
+                type: string
+              auto_deploy:
+                type: boolean
+                default: false
+    UpdateApplicationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 500
+        build_context:
+          type: string
+        dockerfile_path:
+          type: string
+        container_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        health_check_path:
+          type: string
     Error:
       description: Format d'erreur normalisé (spécification §8.3).
       type: object

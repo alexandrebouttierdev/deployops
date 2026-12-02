@@ -22,6 +22,7 @@ type Dependencies struct {
 	Cookie CookieConfig
 	// Feature services; the routes of a nil service are not registered.
 	GitConnections GitConnectionService
+	Applications   ApplicationService
 	// TrustedProxies lists the IPs/CIDRs allowed to set forwarding headers.
 	TrustedProxies []string
 	// TrustedOrigins lists the browser origins, besides the API's own, that
@@ -81,6 +82,17 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.POST("/git-connections/:id/verify", g.verify)
 		authed.GET("/git-connections/:id/repositories", g.repositories)
 		authed.GET("/git-connections/:id/repositories/:repo/branches", g.branches)
+	}
+
+	if deps.Applications != nil {
+		a := &applicationHandlers{svc: deps.Applications, logger: deps.Logger}
+		authed.GET("/applications", a.list)
+		authed.POST("/applications", a.create)
+		authed.GET("/applications/:id", a.get)
+		authed.PATCH("/applications/:id", a.update)
+		authed.DELETE("/applications/:id", a.remove)
+		authed.PUT("/applications/:id/environments/:environment", a.putEnvironment)
+		authed.DELETE("/applications/:id/environments/:environment", a.deleteEnvironment)
 	}
 
 	r.NoRoute(func(c *gin.Context) {

@@ -150,7 +150,7 @@ func (s *Service) verifyNewToken(ctx context.Context, kind git.ProviderKind, api
 		return git.Account{}, apperror.New(apperror.KindValidation, "Le token a été refusé.",
 			apperror.Detail{Field: "token", Message: "Le fournisseur a refusé ce token : vérifiez qu'il est valide et qu'il a les droits de lecture des dépôts."})
 	case err != nil:
-		return git.Account{}, providerError(kind, err)
+		return git.Account{}, ProviderError(kind, err)
 	}
 	return acc, nil
 }
@@ -303,7 +303,7 @@ func (s *Service) verify(ctx context.Context, id uuid.UUID) (git.Connection, err
 		s.logger.WarnContext(ctx, "git connection invalid", "connection_id", id, "error", verr)
 		return s.store.RecordVerification(ctx, id, git.ConnectionInvalid, invalidMessage(verr), git.Account{}, s.now())
 	default:
-		return git.Connection{}, providerError(c.Provider, verr)
+		return git.Connection{}, ProviderError(c.Provider, verr)
 	}
 }
 
@@ -381,11 +381,11 @@ func (s *Service) callError(ctx context.Context, c git.Connection, err error) er
 			s.logger.WarnContext(ctx, "record invalid git connection", "connection_id", c.ID, "error", rerr)
 		}
 	}
-	return providerError(c.Provider, err)
+	return ProviderError(c.Provider, err)
 }
 
-// providerError turns provider failures into client-safe errors.
-func providerError(kind git.ProviderKind, err error) error {
+// ProviderError turns provider failures into client-safe errors.
+func ProviderError(kind git.ProviderKind, err error) error {
 	name := providerName(kind)
 	switch {
 	case errors.Is(err, git.ErrInvalidCredentials):
