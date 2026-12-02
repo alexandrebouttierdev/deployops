@@ -73,6 +73,7 @@ type Service struct {
 	prober  Prober
 	queue   Queue
 	logger  *slog.Logger
+	routing Routing
 	opts    Options
 	builds  chan struct{}
 }
@@ -89,6 +90,9 @@ type Deps struct {
 	Prober       Prober
 	Queue        Queue
 	Logger       *slog.Logger
+	// Routing publishes the routes of the environment once deployed
+	// (Worker only, optional).
+	Routing Routing
 }
 
 // NewService assembles the use case.
@@ -96,7 +100,7 @@ func NewService(d Deps, opts Options) *Service {
 	opts = opts.withDefaults()
 	return &Service{
 		store: d.Store, apps: d.Applications, git: d.Git, vars: d.Variables, sources: d.Sources,
-		engine: d.Engine, prober: d.Prober, queue: d.Queue, logger: d.Logger, opts: opts,
+		engine: d.Engine, prober: d.Prober, queue: d.Queue, logger: d.Logger, routing: d.Routing, opts: opts,
 		builds: make(chan struct{}, opts.BuildConcurrency),
 	}
 }

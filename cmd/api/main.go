@@ -142,6 +142,11 @@ func run() error {
 			logger.Warn("close task client", "error", err)
 		}
 	}()
+	// The API only serves HTTP-01 answers: no issuer, DNS or routing.
+	challenges, err := wiring.Certificates(cfg, pool, keys, nil, nil, nil, logger)
+	if err != nil {
+		return err
+	}
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,
 		Probe:          probe.NewHandler(healthSvc, logger),
@@ -150,7 +155,10 @@ func run() error {
 		GitConnections: gitConnections,
 		Applications:   wiring.Applications(pool, gitConnections, logger),
 		EnvVars:        envVars,
-		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, logger),
+		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, nil, logger),
+		Domains:        wiring.Domains(cfg, pool, tasks, logger),
+		DNSProviders:   wiring.DNSProviders(cfg, pool, keys, logger),
+		Challenges:     challenges,
 		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),
 		WebhookLimiter: ratelimit.New(webhookBurst, webhookEvery),
 		PublicURL:      cfg.PublicURL,

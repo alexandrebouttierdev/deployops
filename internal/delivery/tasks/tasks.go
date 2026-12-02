@@ -5,6 +5,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,7 +13,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 
+	"deployops/internal/domain/route"
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/usecase/dnsproviders"
 	"deployops/internal/usecase/pipeline"
 )
 
@@ -22,6 +25,8 @@ const (
 	TypeGitVerifyConnections = "git:verify-connections"
 	TypeDeploymentReconcile  = "deployment:reconcile"
 	TypeRetention            = "retention:prune"
+	TypeRoutingReconcile     = "routing:reconcile"
+	TypeCertificatesRenew    = "certificates:renew"
 )
 
 // SessionPurger deletes ended sessions.
@@ -46,13 +51,34 @@ type Deployments interface {
 	Prune(ctx context.Context) (pipeline.PruneReport, error)
 }
 
+// Routing projects domains onto Traefik (ADR-010).
+type Routing interface {
+	SyncEnvironment(ctx context.Context, t route.Target) error
+	Reconcile(ctx context.Context) error
+}
+
+// Certificates issues and renews certificates (ADR-011).
+type Certificates interface {
+	Issue(ctx context.Context, domainID uuid.UUID) error
+	RenewDue(ctx context.Context) (int, error)
+}
+
+// DNSRecords maintains managed DNS records (ADR-011).
+type DNSRecords interface {
+	SyncRecords(ctx context.Context, domainID uuid.UUID) error
+	CleanupOrphans(ctx context.Context) (int, error)
+}
+
 // Dependencies are the use cases the Worker executes.
 type Dependencies struct {
-	Logger      *slog.Logger
-	Sessions    SessionPurger
-	Git         GitVerifier
-	Webhooks    DeliveryProcessor
-	Deployments Deployments
+	Logger       *slog.Logger
+	Sessions     SessionPurger
+	Git          GitVerifier
+	Webhooks     DeliveryProcessor
+	Deployments  Deployments
+	Routing      Routing
+	Certificates Certificates
+	DNS          DNSRecords
 }
 
 // NewMux registers the task handlers.
@@ -95,6 +121,55 @@ func NewMux(deps Dependencies) *asynq.ServeMux {
 	})
 	mux.HandleFunc(TypeRetention, func(ctx context.Context, _ *asynq.Task) error {
 		_, err := deps.Deployments.Prune(ctx)
+		return err
+	})
+	mux.HandleFunc(queue.TypeRoutingSync, func(ctx context.Context, t *asynq.Task) error {
+		target, err := queue.RoutingTarget(t)
+		if err != nil {
+			return err
+		}
+		return deps.Routing.SyncEnvironment(ctx, target)
+	})
+	mux.HandleFunc(TypeRoutingReconcile, func(ctx context.Context, _ *asynq.Task) error {
+		return deps.Routing.Reconcile(ctx)
+	})
+	mux.HandleFunc(queue.TypeCertificateIssue, func(ctx context.Context, t *asynq.Task) error {
+		id, err := queue.TaskUUID(t)
+		if err != nil {
+			return err
+		}
+		// Failures are recorded with their own back-off (ADR-011): no
+		// Asynq retry, the error is only logged.
+		if err := deps.Certificates.Issue(ctx, id); err != nil {
+			deps.Logger.WarnContext(ctx, "certificate not issued", "domain_id", id, "error", err)
+		}
+		return nil
+	})
+	mux.HandleFunc(TypeCertificatesRenew, func(ctx context.Context, _ *asynq.Task) error {
+		n, err := deps.Certificates.RenewDue(ctx)
+		if n > 0 {
+			deps.Logger.InfoContext(ctx, "certificate issuances queued", "count", n)
+		}
+		return err
+	})
+	mux.HandleFunc(queue.TypeDNSRecords, func(ctx context.Context, t *asynq.Task) error {
+		id, err := queue.TaskUUID(t)
+		if err != nil {
+			return err
+		}
+		if err := deps.DNS.SyncRecords(ctx, id); err != nil {
+			if errors.Is(err, dnsproviders.ErrPermanent) {
+				return fmt.Errorf("%w: %w", asynq.SkipRetry, err)
+			}
+			return err
+		}
+		return nil
+	})
+	mux.HandleFunc(queue.TypeDNSCleanup, func(ctx context.Context, _ *asynq.Task) error {
+		n, err := deps.DNS.CleanupOrphans(ctx)
+		if n > 0 {
+			deps.Logger.InfoContext(ctx, "orphan dns records deleted", "count", n)
+		}
 		return err
 	})
 	return mux
@@ -140,6 +215,36 @@ func Periodic() []queue.Periodic {
 			asynq.MaxRetry(2),
 			asynq.Timeout(30 * time.Minute),
 			asynq.Unique(23 * time.Hour),
+		},
+	}, {
+		// Traefik files, certificate files and network attachments are
+		// rebuilt from the database (ADR-010).
+		Cron: "@every 10m",
+		Task: asynq.NewTask(TypeRoutingReconcile, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueCritical),
+			asynq.MaxRetry(0),
+			asynq.Timeout(5 * time.Minute),
+			asynq.Unique(9 * time.Minute),
+		},
+	}, {
+		// Missing, expiring and failed certificates (ADR-011).
+		Cron: "@every 1h",
+		Task: asynq.NewTask(TypeCertificatesRenew, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueLow),
+			asynq.MaxRetry(2),
+			asynq.Timeout(5 * time.Minute),
+			asynq.Unique(50 * time.Minute),
+		},
+	}, {
+		Cron: "@every 1h",
+		Task: asynq.NewTask(queue.TypeDNSCleanup, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueLow),
+			asynq.MaxRetry(2),
+			asynq.Timeout(5 * time.Minute),
+			asynq.Unique(50 * time.Minute),
 		},
 	}}
 }

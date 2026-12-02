@@ -15,6 +15,7 @@ import (
 
 	"deployops/internal/domain/application"
 	"deployops/internal/domain/deployment"
+	"deployops/internal/domain/route"
 )
 
 // stepError is a failure with a message safe to show in the interface.
@@ -367,6 +368,16 @@ func (r *run) verify(ctx context.Context) error {
 		}
 	}
 
+	// The application is healthy: publish its routes. A routing problem
+	// does not fail the deployment; the reconciliation retries it.
+	if s.routing != nil {
+		target := route.Target{ApplicationID: r.d.ApplicationID, Environment: r.d.Environment}
+		if err := s.routing.SyncEnvironment(ctx, target); err != nil {
+			r.logs.system("Avertissement : routes Traefik non publiées (" + err.Error() + "), nouvel essai à la prochaine réconciliation.")
+		} else {
+			r.logs.system("Routes Traefik publiées.")
+		}
+	}
 	if err := r.endStep(ctx, deployment.StepSucceeded, ""); err != nil {
 		return err
 	}
