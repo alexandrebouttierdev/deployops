@@ -209,8 +209,10 @@ func ImageTag(slug, commitSHA string, id uuid.UUID) string {
 	return ImageRepository(slug) + ":" + short + "-" + id.String()[:8]
 }
 
-// PinnedImage is the digest-pinned reference deployed by Compose.
-func PinnedImage(slug, digest string) string { return ImageRepository(slug) + "@" + digest }
+// PinnedImage is the immutable reference deployed by Compose: the local
+// image ID (equal to the OCI manifest digest with the containerd image
+// store), which works with both Docker image stores (ADR-008).
+func PinnedImage(digest string) string { return digest }
 
 // Errors reported by stores.
 var (

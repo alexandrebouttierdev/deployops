@@ -1,0 +1,27 @@
+# Généré par DeployOps : ne pas modifier, chaque déploiement le remplace.
+name: "dop-mon-api-production"
+services:
+  app:
+    image: "sha256:bf90d16ff4787ad01d1b6030b87cf90610c38cf145d33311d2a064be46af88d2"
+    restart: unless-stopped
+    environment:
+      "API_TOKEN": "${DOPENV_API_TOKEN}"
+      "DATABASE_URL": "${DOPENV_DATABASE_URL}"
+      "PORT": "${DOPENV_PORT}"
+    labels:
+      "io.deployops.application": "1d3c8a9e-0000-4000-8000-0000000000bb"
+      "io.deployops.commit": "6dcb09b5b57875f334f61aebed695e2e4193db5e"
+      "io.deployops.deployment": "6f1c2a52-0000-4000-8000-0000000000aa"
+      "io.deployops.environment": "production"
+    security_opt:
+      - "no-new-privileges:true"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - default
+networks:
+  default:
+    name: "dop-mon-api-production"

@@ -51,6 +51,12 @@ dev-reset: ## Arrête les services et SUPPRIME leurs volumes
 dev-logs: ## Suit les logs des services
 	$(DOCKER) compose logs -f
 
+## ---------------------------------------------------------------- Build (ADR-008)
+
+.PHONY: builder
+builder: ## Crée le démon BuildKit rootless non privilégié et le builder buildx « deployops »
+	./scripts/dev/builder.sh
+
 ## ---------------------------------------------------------------- Base de données
 
 .PHONY: migrate-up migrate-down migrate-status migrate-create sqlc sqlc-check

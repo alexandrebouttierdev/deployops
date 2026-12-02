@@ -85,7 +85,7 @@ func TestImageNames(t *testing.T) {
 	if got := ImageTag("mon-api", "abc", id); got != "deployops/mon-api:abc-1d3c8a9e" {
 		t.Fatalf("short sha ImageTag = %q", got)
 	}
-	if got := PinnedImage("mon-api", "sha256:ff"); got != "deployops/mon-api@sha256:ff" {
+	if got := PinnedImage("sha256:ff"); got != "sha256:ff" {
 		t.Fatalf("PinnedImage = %q", got)
 	}
 }

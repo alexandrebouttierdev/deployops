@@ -64,9 +64,13 @@ Essais réalisés sur Docker Engine 29.9 / buildx 0.39 / BuildKit 0.35 :
 ### Image produite
 
 - Nom `deployops/<slug>`, tag `<sha court>-<identifiant court du déploiement>`.
-- Le **digest OCI** (`containerimage.digest`) est enregistré avec le
-  déploiement ; Compose référence l'image **par digest**
-  (`deployops/<slug>@sha256:…`, `--pull never`).
+- L'**identifiant d'image** immuable (`docker image inspect`, égal au
+  digest OCI du manifeste avec le stockage d'images containerd) est
+  enregistré avec le déploiement, et Compose référence l'image par cet
+  identifiant (`image: sha256:…`, `--pull never`). Une référence
+  `deployops/<slug>@sha256:…` ne fonctionne qu'avec le stockage containerd ;
+  l'identifiant fonctionne avec les deux stockages et ne peut pas être
+  redirigé vers une autre image comme un tag.
 
 ### Limites
 

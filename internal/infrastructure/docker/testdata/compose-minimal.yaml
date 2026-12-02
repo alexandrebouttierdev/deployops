@@ -1,0 +1,18 @@
+# Généré par DeployOps : ne pas modifier, chaque déploiement le remplace.
+name: "dop-api-staging"
+services:
+  app:
+    image: "sha256:bf90d16ff4787ad01d1b6030b87cf90610c38cf145d33311d2a064be46af88d2"
+    restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - default
+networks:
+  default:
+    name: "dop-api-staging"
