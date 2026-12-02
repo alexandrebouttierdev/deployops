@@ -321,3 +321,5 @@ func TestDelete(t *testing.T) {
 		t.Fatal("second delete must be not found")
 	}
 }
+
+func (f *fakeGit) CloneCredentials() (string, git.Token) { return "x-access-token", "tok" }

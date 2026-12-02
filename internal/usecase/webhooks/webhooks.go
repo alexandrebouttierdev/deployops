@@ -48,6 +48,12 @@ type Cipher interface {
 	Decrypt(ciphertext []byte, context string) ([]byte, error)
 }
 
+// Deployer creates the deployments of an accepted delivery; doing it twice
+// for the same delivery creates nothing more.
+type Deployer interface {
+	FromDelivery(ctx context.Context, d webhook.Delivery) error
+}
+
 // Service is the webhook use case.
 type Service struct {
 	store  Store
@@ -55,6 +61,14 @@ type Service struct {
 	cipher Cipher
 	logger *slog.Logger
 	now    func() time.Time
+	deploy Deployer
+}
+
+// WithDeployer sets the use case that turns deliveries into deployments
+// (Worker side).
+func (s *Service) WithDeployer(d Deployer) *Service {
+	s.deploy = d
+	return s
 }
 
 // NewService assembles the use case. now may be nil.
@@ -180,9 +194,9 @@ func decide(t Target, ev webhook.Event) (webhook.Status, string, []string) {
 	return webhook.StatusAccepted, "", envs
 }
 
-// Process handles a queued delivery (Worker). It is idempotent. Creating
-// the deployments of the listed environments is added with the pipeline
-// (phase 3); until then the trigger is recorded and logged.
+// Process handles a queued delivery (Worker): it creates the deployments
+// of the listed environments, then marks the delivery processed. It is
+// idempotent: deployments are unique per (delivery, environment).
 func (s *Service) Process(ctx context.Context, id uuid.UUID) error {
 	d, err := s.store.GetDelivery(ctx, id)
 	if errors.Is(err, webhook.ErrNotFound) {
@@ -195,12 +209,17 @@ func (s *Service) Process(ctx context.Context, id uuid.UUID) error {
 	if d.ProcessedAt != nil || d.Status != webhook.StatusAccepted {
 		return nil
 	}
+	if s.deploy != nil {
+		if err := s.deploy.FromDelivery(ctx, d); err != nil {
+			return fmt.Errorf("create deployments of delivery %s: %w", id, err)
+		}
+	}
 	changed, err := s.store.MarkProcessed(ctx, id, s.now().UTC())
 	if err != nil {
 		return err
 	}
 	if changed {
-		s.logger.InfoContext(ctx, "deployment trigger recorded", "delivery_id", id, "application_id", d.ApplicationID,
+		s.logger.InfoContext(ctx, "webhook delivery processed", "delivery_id", id, "application_id", d.ApplicationID,
 			"commit", d.CommitSHA, "environments", d.Environments)
 	}
 	return nil

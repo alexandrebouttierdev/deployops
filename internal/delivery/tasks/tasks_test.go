@@ -11,6 +11,7 @@ import (
 	"github.com/hibiken/asynq"
 
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/usecase/pipeline"
 )
 
 type purger struct {
@@ -59,7 +60,7 @@ func TestGitVerifyHandler(t *testing.T) {
 }
 
 func TestPeriodicTasksAreRegisteredTypes(t *testing.T) {
-	mux := NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: &purger{}, Git: verifier{}})
+	mux := NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: &purger{}, Git: verifier{}, Deployments: &deployments{}})
 	for _, p := range Periodic() {
 		if h, pattern := mux.Handler(p.Task); pattern == "" || h == nil {
 			t.Errorf("periodic task %q has no handler", p.Task.Type())
@@ -84,5 +85,27 @@ func TestWebhookDeliveryHandler(t *testing.T) {
 	err := mux.ProcessTask(context.Background(), asynq.NewTask(queue.TypeWebhookDelivery, []byte("garbage")))
 	if !errors.Is(err, asynq.SkipRetry) {
 		t.Fatalf("invalid payload = %v, want SkipRetry", err)
+	}
+}
+
+type deployments struct{ ran []uuid.UUID }
+
+func (d *deployments) Run(_ context.Context, id uuid.UUID) error {
+	d.ran = append(d.ran, id)
+	return nil
+}
+func (d *deployments) Reconcile(context.Context) (pipeline.ReconcileReport, error) {
+	return pipeline.ReconcileReport{}, nil
+}
+func (d *deployments) Prune(context.Context) (pipeline.PruneReport, error) {
+	return pipeline.PruneReport{}, nil
+}
+
+func TestDeploymentRunHandler(t *testing.T) {
+	d := &deployments{}
+	mux := NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Deployments: d})
+	id := uuid.New()
+	if err := mux.ProcessTask(context.Background(), asynq.NewTask(queue.TypeDeploymentRun, []byte(id.String()))); err != nil || len(d.ran) != 1 || d.ran[0] != id {
+		t.Fatalf("run = %v, %v", err, d.ran)
 	}
 }

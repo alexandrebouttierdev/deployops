@@ -9,7 +9,7 @@ RETURNING *;
 SELECT a.*,
        r.git_connection_id, r.external_id AS repository_external_id,
        r.full_name AS repository_full_name, r.default_branch AS repository_default_branch,
-       r.web_url AS repository_web_url
+       r.web_url AS repository_web_url, r.clone_url AS repository_clone_url
 FROM applications a
 JOIN repositories r ON r.id = a.repository_id
 WHERE a.id = $1;
@@ -18,7 +18,7 @@ WHERE a.id = $1;
 SELECT a.*,
        r.git_connection_id, r.external_id AS repository_external_id,
        r.full_name AS repository_full_name, r.default_branch AS repository_default_branch,
-       r.web_url AS repository_web_url
+       r.web_url AS repository_web_url, r.clone_url AS repository_clone_url
 FROM applications a
 JOIN repositories r ON r.id = a.repository_id
 WHERE sqlc.arg(search)::text = ''

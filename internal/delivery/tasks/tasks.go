@@ -13,12 +13,15 @@ import (
 	"github.com/hibiken/asynq"
 
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/usecase/pipeline"
 )
 
 // Task types.
 const (
 	TypeSessionPurge         = "session:purge"
 	TypeGitVerifyConnections = "git:verify-connections"
+	TypeDeploymentReconcile  = "deployment:reconcile"
+	TypeRetention            = "retention:prune"
 )
 
 // SessionPurger deletes ended sessions.
@@ -36,12 +39,20 @@ type DeliveryProcessor interface {
 	Process(ctx context.Context, id uuid.UUID) error
 }
 
+// Deployments runs and maintains deployments.
+type Deployments interface {
+	Run(ctx context.Context, id uuid.UUID) error
+	Reconcile(ctx context.Context) (pipeline.ReconcileReport, error)
+	Prune(ctx context.Context) (pipeline.PruneReport, error)
+}
+
 // Dependencies are the use cases the Worker executes.
 type Dependencies struct {
-	Logger   *slog.Logger
-	Sessions SessionPurger
-	Git      GitVerifier
-	Webhooks DeliveryProcessor
+	Logger      *slog.Logger
+	Sessions    SessionPurger
+	Git         GitVerifier
+	Webhooks    DeliveryProcessor
+	Deployments Deployments
 }
 
 // NewMux registers the task handlers.
@@ -71,6 +82,21 @@ func NewMux(deps Dependencies) *asynq.ServeMux {
 		}
 		return deps.Webhooks.Process(ctx, id)
 	})
+	mux.HandleFunc(queue.TypeDeploymentRun, func(ctx context.Context, t *asynq.Task) error {
+		id, err := queue.TaskUUID(t)
+		if err != nil {
+			return err
+		}
+		return deps.Deployments.Run(ctx, id)
+	})
+	mux.HandleFunc(TypeDeploymentReconcile, func(ctx context.Context, _ *asynq.Task) error {
+		_, err := deps.Deployments.Reconcile(ctx)
+		return err
+	})
+	mux.HandleFunc(TypeRetention, func(ctx context.Context, _ *asynq.Task) error {
+		_, err := deps.Deployments.Prune(ctx)
+		return err
+	})
 	return mux
 }
 
@@ -94,6 +120,25 @@ func Periodic() []queue.Periodic {
 			asynq.Queue(queue.QueueLow),
 			asynq.MaxRetry(3),
 			asynq.Timeout(10 * time.Minute),
+			asynq.Unique(23 * time.Hour),
+		},
+	}, {
+		// Lost tasks and crashed Workers (ADR-009, §26.8).
+		Cron: "@every 2m",
+		Task: asynq.NewTask(TypeDeploymentReconcile, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueCritical),
+			asynq.MaxRetry(0),
+			asynq.Timeout(time.Minute),
+			asynq.Unique(90 * time.Second),
+		},
+	}, {
+		Cron: "43 4 * * *",
+		Task: asynq.NewTask(TypeRetention, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueLow),
+			asynq.MaxRetry(2),
+			asynq.Timeout(30 * time.Minute),
 			asynq.Unique(23 * time.Hour),
 		},
 	}}

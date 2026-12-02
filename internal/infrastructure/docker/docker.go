@@ -200,24 +200,35 @@ func (c Client) Logs(ctx context.Context, containerID string, tail int, sink cmd
 	return c.run(ctx, sink, nil, "logs", "--tail", strconv.Itoa(tail), "--timestamps", containerID)
 }
 
-// Image is a local image of a repository.
+// Image is a local tagged image.
 type Image struct {
-	ID  string
-	Tag string
+	ID string
+	// Ref is "repository:tag".
+	Ref     string
+	Created time.Time
 }
 
-// Images lists the local images of repo (e.g. deployops/mon-api).
-func (c Client) Images(ctx context.Context, repo string) ([]Image, error) {
-	out, err := c.output(ctx, "image", "ls", "--no-trunc", "--format", "{{.ID}} {{.Tag}}", repo)
+// Images lists the local images matching a reference pattern
+// (e.g. deployops/mon-api or deployops/*).
+func (c Client) Images(ctx context.Context, pattern string) ([]Image, error) {
+	out, err := c.output(ctx, "image", "ls", "--no-trunc", "--format", "{{.ID}} {{.Repository}}:{{.Tag}} {{.CreatedAt}}", pattern)
 	if err != nil {
 		return nil, err
 	}
 	var images []Image
 	for line := range strings.Lines(out) {
 		f := strings.Fields(line)
-		if len(f) == 2 {
-			images = append(images, Image{ID: f[0], Tag: f[1]})
+		if len(f) < 2 {
+			continue
 		}
+		img := Image{ID: f[0], Ref: f[1]}
+		if len(f) > 2 {
+			// e.g. "2026-12-02 07:30:00 +0000 UTC"
+			if t, err := time.Parse("2006-01-02 15:04:05 -0700 MST", strings.Join(f[2:], " ")); err == nil {
+				img.Created = t
+			}
+		}
+		images = append(images, img)
 	}
 	return images, nil
 }

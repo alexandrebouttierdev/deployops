@@ -177,11 +177,19 @@ func (s *Service) Delete(ctx context.Context, p authz.Principal, appID uuid.UUID
 // Resolve returns every variable of an environment with secrets decrypted,
 // for injection at deployment time (Worker only, never exposed by the API).
 func (s *Service) Resolve(ctx context.Context, appID uuid.UUID, env application.Environment) (map[string]string, error) {
+	values, _, err := s.ResolveWithSecrets(ctx, appID, env)
+	return values, err
+}
+
+// ResolveWithSecrets is Resolve plus the decrypted secret values, which the
+// pipeline masks in its logs.
+func (s *Service) ResolveWithSecrets(ctx context.Context, appID uuid.UUID, env application.Environment) (map[string]string, []string, error) {
 	stored, err := s.store.ListVariables(ctx, appID, env)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make(map[string]string, len(stored))
+	var secrets []string
 	for _, v := range stored {
 		if !v.IsSecret {
 			if v.Value != nil {
@@ -191,9 +199,10 @@ func (s *Service) Resolve(ctx context.Context, appID uuid.UUID, env application.
 		}
 		plain, err := s.cipher.Decrypt(v.Encrypted, envvar.SecretContext(appID, string(env), v.Key))
 		if err != nil {
-			return nil, fmt.Errorf("decrypt variable %s: %w", v.Key, err)
+			return nil, nil, fmt.Errorf("decrypt variable %s: %w", v.Key, err)
 		}
 		out[v.Key] = string(plain)
+		secrets = append(secrets, string(plain))
 	}
-	return out, nil
+	return out, secrets, nil
 }

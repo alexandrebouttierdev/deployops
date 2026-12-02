@@ -102,14 +102,19 @@ ORDER BY finished_at DESC
 LIMIT 1;
 
 -- name: ListRetainedImages :many
--- Images à conserver : les N derniers déploiements réussis par (application, environnement).
-SELECT DISTINCT image_ref, image_digest FROM (
-    SELECT image_ref, image_digest,
+-- Images à conserver : les N derniers déploiements réussis par
+-- (application, environnement), et celles des déploiements en cours (une
+-- image construite n'est pas encore utilisée par un conteneur).
+SELECT DISTINCT image_digest FROM (
+    SELECT image_digest,
            row_number() OVER (PARTITION BY application_id, environment ORDER BY finished_at DESC) AS rank
     FROM deployments
     WHERE status = 'succeeded' AND image_digest <> ''
 ) ranked
-WHERE rank <= sqlc.arg(keep)::int;
+WHERE rank <= sqlc.arg(keep)::int
+UNION
+SELECT image_digest FROM deployments
+WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'blocked') AND image_digest <> '';
 
 -- name: LockDeploymentTarget :exec
 -- Verrou de session : un seul déploiement actif par (application, environnement).

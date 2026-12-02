@@ -34,9 +34,25 @@ type Config struct {
 	// Encryption holds the keys protecting secrets at rest (ADR-005).
 	Encryption EncryptionConfig
 	Git        GitConfig
+	Deploy     DeployConfig
 	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
 	// empty when unknown. It is trusted as a browser origin.
 	PublicURL string
+}
+
+// DeployConfig configures builds and deployments (ADR-008, ADR-009).
+type DeployConfig struct {
+	DataDir          string
+	Builder          string
+	DockerBin        string
+	GitBin           string
+	BuildTimeout     time.Duration
+	BuildConcurrency int
+	WaitTimeout      time.Duration
+	Stabilization    time.Duration
+	HealthTimeout    time.Duration
+	ImageRetention   int
+	LogRetention     time.Duration
 }
 
 type GitConfig struct {
@@ -165,6 +181,21 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Encryption = l.encryption()
 	cfg.Git.AllowInsecureHTTP = l.bool("GIT_ALLOW_INSECURE_HTTP", false)
 
+	cfg.Deploy.DataDir = l.string("DATA_DIR", "/var/lib/deployops")
+	cfg.Deploy.Builder = l.string("BUILDKIT_BUILDER", "deployops")
+	cfg.Deploy.DockerBin = l.string("DOCKER_BIN", "docker")
+	cfg.Deploy.GitBin = l.string("GIT_BIN", "git")
+	cfg.Deploy.BuildTimeout = l.duration("BUILD_TIMEOUT", 20*time.Minute)
+	cfg.Deploy.BuildConcurrency = l.int("BUILD_CONCURRENCY", 1, 1, 16)
+	cfg.Deploy.WaitTimeout = l.duration("DEPLOY_WAIT_TIMEOUT", 2*time.Minute)
+	cfg.Deploy.Stabilization = l.duration("DEPLOY_STABILIZATION", 15*time.Second)
+	cfg.Deploy.HealthTimeout = l.duration("HEALTH_TIMEOUT", time.Minute)
+	cfg.Deploy.ImageRetention = l.int("IMAGE_RETENTION", 5, 1, 100)
+	cfg.Deploy.LogRetention = l.duration("LOG_RETENTION", 90*24*time.Hour)
+	if cfg.Deploy.BuildTimeout+cfg.Deploy.WaitTimeout+cfg.Deploy.Stabilization+cfg.Deploy.HealthTimeout > 40*time.Minute {
+		l.fail("BUILD_TIMEOUT", "build, wait, stabilization and health timeouts must total at most 40m (deployment task limit 45m)")
+	}
+
 	if cfg.Auth.SessionIdleTimeout > cfg.Auth.SessionTTL {
 		l.fail("SESSION_IDLE_TIMEOUT", "must not exceed %sSESSION_TTL (%s)", Prefix, cfg.Auth.SessionTTL)
 	}
@@ -192,6 +223,10 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("session_cookie_secure", c.Auth.CookieSecure),
 		slog.Any("encryption", c.Encryption),
 		slog.Bool("git_allow_insecure_http", c.Git.AllowInsecureHTTP),
+		slog.String("data_dir", c.Deploy.DataDir),
+		slog.String("buildkit_builder", c.Deploy.Builder),
+		slog.String("build_timeout", c.Deploy.BuildTimeout.String()),
+		slog.Int("image_retention", c.Deploy.ImageRetention),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),
 		slog.String("redis_addr", c.Redis.Addr),

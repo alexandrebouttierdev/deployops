@@ -284,3 +284,17 @@ func TestLogValueHidesEncryptionKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestDeployConfig(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := cfg.Deploy
+	if d.DataDir != "/var/lib/deployops" || d.Builder != "deployops" || d.BuildConcurrency != 1 || d.ImageRetention != 5 || d.BuildTimeout != 20*time.Minute {
+		t.Fatalf("deploy defaults = %+v", d)
+	}
+	if _, err := Load(env(map[string]string{"BUILD_TIMEOUT": "50m"})); err == nil || !strings.Contains(err.Error(), "BUILD_TIMEOUT") {
+		t.Fatalf("timeouts beyond the task limit = %v", err)
+	}
+}

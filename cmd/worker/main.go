@@ -17,6 +17,7 @@ import (
 	"deployops/internal/delivery/tasks"
 	"deployops/internal/domain/session"
 	"deployops/internal/httpserver"
+	"deployops/internal/infrastructure/docker"
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/logging"
 	"deployops/internal/repository/postgres"
@@ -70,6 +71,7 @@ func run() error {
 	healthSvc := health.NewService(cfg.Health.CheckTimeout,
 		postgres.Checker{Pool: pool},
 		queue.Checker{Client: rdb},
+		wiring.DockerChecker{Client: docker.Client{Bin: cfg.Deploy.DockerBin}},
 	)
 	probeSrv := &http.Server{
 		Addr:              cfg.Worker.HealthAddr,
@@ -93,11 +95,25 @@ func run() error {
 		return err
 	}
 
+	taskClient := queue.NewClient(rdb)
+	defer func() {
+		if err := taskClient.Close(); err != nil {
+			logger.Warn("close task client", "error", err)
+		}
+	}()
+	gitConnections := wiring.GitConnections(cfg, pool, keys, logger)
+	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, logger)
+	dockerClient := docker.Client{Bin: cfg.Deploy.DockerBin, Builder: cfg.Deploy.Builder}
+	if err := dockerClient.CheckBuilder(ctx); err != nil {
+		logger.Warn("BuildKit builder unavailable: builds will fail until it is created (make builder)", "error", err)
+	}
+
 	mux := tasks.NewMux(tasks.Dependencies{
-		Logger:   logger,
-		Sessions: authSvc,
-		Git:      wiring.GitConnections(cfg, pool, keys, logger),
-		Webhooks: wiring.Webhooks(pool, nil, keys, logger),
+		Logger:      logger,
+		Sessions:    authSvc,
+		Git:         gitConnections,
+		Webhooks:    wiring.Webhooks(pool, nil, keys, logger).WithDeployer(deployments),
+		Deployments: deployments,
 	})
 	if err := taskSrv.Start(mux); err != nil {
 		return fmt.Errorf("start task server: %w", err)

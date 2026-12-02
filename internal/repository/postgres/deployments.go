@@ -208,15 +208,16 @@ func (r *Deployments) LastSucceeded(ctx context.Context, appID uuid.UUID, env ap
 }
 
 // RetainedDigests returns the image digests of the keep latest successful
-// deployments of each application environment.
+// deployments of each application environment, and of deployments in
+// progress.
 func (r *Deployments) RetainedDigests(ctx context.Context, keep int) (map[string]bool, error) {
 	rows, err := r.q.ListRetainedImages(ctx, int32(keep))
 	if err != nil {
 		return nil, fmt.Errorf("list retained images: %w", err)
 	}
 	out := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		out[row.ImageDigest] = true
+	for _, digest := range rows {
+		out[digest] = true
 	}
 	return out, nil
 }

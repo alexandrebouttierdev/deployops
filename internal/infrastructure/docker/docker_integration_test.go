@@ -128,7 +128,7 @@ func TestBuildDeployAndCleanUp(t *testing.T) {
 	}
 
 	images, err := c.Images(ctx, repo)
-	if err != nil || len(images) != 1 || images[0].Tag != "v1" {
+	if err != nil || len(images) != 1 || images[0].Ref != repo+":v1" || images[0].ID != id || time.Since(images[0].Created) > time.Hour {
 		t.Fatalf("images = %+v, %v", images, err)
 	}
 	// The image is used by the running container: removal is refused,

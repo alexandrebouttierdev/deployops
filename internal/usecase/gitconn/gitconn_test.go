@@ -181,6 +181,7 @@ func (f *fakeProvider) ListBranches(_ context.Context, repoID string, _ git.Page
 func (f *fakeProvider) GetCommit(context.Context, string, string) (git.Commit, error) {
 	return git.Commit{}, nil
 }
+func (f *fakeProvider) CloneCredentials() (string, git.Token) { return "x-access-token", f.token }
 
 type fixture struct {
 	svc   *Service

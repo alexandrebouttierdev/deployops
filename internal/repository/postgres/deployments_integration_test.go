@@ -194,8 +194,13 @@ func TestLastSucceededAndRetention(t *testing.T) {
 	if _, err := repo.LastSucceeded(ctx, app.ID, application.Staging); !errors.Is(err, deployment.ErrNotFound) {
 		t.Fatalf("no success yet = %v", err)
 	}
+	// A deployment in progress keeps its freshly built image.
+	inProgress, _ := repo.Create(ctx, newDeployment(app, application.Staging, deployment.TriggerManual))
+	_ = repo.Transition(ctx, inProgress.ID, deployment.Queued, deployment.Preparing, "", time.Now())
+	_ = repo.SetImage(ctx, inProgress.ID, "deployops/deploy-me:y", digest(99), time.Now())
+
 	kept, err := repo.RetainedDigests(ctx, 2)
-	if err != nil || len(kept) != 2 || !kept[digest(4)] || !kept[digest(3)] || kept[digest(1)] {
+	if err != nil || len(kept) != 3 || !kept[digest(4)] || !kept[digest(3)] || !kept[digest(99)] || kept[digest(1)] {
 		t.Fatalf("retained = %v, %v", kept, err)
 	}
 }

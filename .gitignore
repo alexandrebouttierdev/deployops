@@ -31,3 +31,6 @@ coverage.*
 # Instantanés Redis locaux
 dump.rdb
 *.rdb
+
+# Données locales du Worker (sources de build, projets Compose)
+/var/

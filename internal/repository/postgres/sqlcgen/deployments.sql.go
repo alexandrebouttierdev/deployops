@@ -408,34 +408,34 @@ func (q *Queries) ListQueuedDeploymentsBefore(ctx context.Context, before time.T
 }
 
 const listRetainedImages = `-- name: ListRetainedImages :many
-SELECT DISTINCT image_ref, image_digest FROM (
-    SELECT image_ref, image_digest,
+SELECT DISTINCT image_digest FROM (
+    SELECT image_digest,
            row_number() OVER (PARTITION BY application_id, environment ORDER BY finished_at DESC) AS rank
     FROM deployments
     WHERE status = 'succeeded' AND image_digest <> ''
 ) ranked
 WHERE rank <= $1::int
+UNION
+SELECT image_digest FROM deployments
+WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'blocked') AND image_digest <> ''
 `
 
-type ListRetainedImagesRow struct {
-	ImageRef    string
-	ImageDigest string
-}
-
-// Images à conserver : les N derniers déploiements réussis par (application, environnement).
-func (q *Queries) ListRetainedImages(ctx context.Context, keep int32) ([]ListRetainedImagesRow, error) {
+// Images à conserver : les N derniers déploiements réussis par
+// (application, environnement), et celles des déploiements en cours (une
+// image construite n'est pas encore utilisée par un conteneur).
+func (q *Queries) ListRetainedImages(ctx context.Context, keep int32) ([]string, error) {
 	rows, err := q.db.Query(ctx, listRetainedImages, keep)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListRetainedImagesRow{}
+	items := []string{}
 	for rows.Next() {
-		var i ListRetainedImagesRow
-		if err := rows.Scan(&i.ImageRef, &i.ImageDigest); err != nil {
+		var image_digest string
+		if err := rows.Scan(&image_digest); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, image_digest)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
