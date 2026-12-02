@@ -1,0 +1,26 @@
+[
+ {
+  "code": "DL3018",
+  "column": 1,
+  "file": "/Dockerfile",
+  "level": "warning",
+  "line": 2,
+  "message": "Pin versions in apk add. Instead of `apk add <package>` use `apk add <package>=<version>`"
+ },
+ {
+  "code": "DL3019",
+  "column": 1,
+  "file": "/Dockerfile",
+  "level": "info",
+  "line": 2,
+  "message": "Use the `--no-cache` switch to avoid the need to use `--update` and remove `/var/cache/apk/*` when done installing packages"
+ },
+ {
+  "code": "DL3025",
+  "column": 1,
+  "file": "/Dockerfile",
+  "level": "warning",
+  "line": 6,
+  "message": "Use arguments JSON notation for CMD and ENTRYPOINT arguments"
+ }
+]

@@ -1,0 +1,9 @@
+rules:
+  - id: deployops.js-eval
+    languages: [javascript]
+    severity: ERROR
+    message: eval() sur une entrée non fiable permet l'exécution de code arbitraire.
+    pattern: eval(...)
+    metadata:
+      cwe: ["CWE-95: Eval Injection"]
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]

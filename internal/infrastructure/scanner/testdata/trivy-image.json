@@ -1,0 +1,126 @@
+{
+ "SchemaVersion": 2,
+ "Trivy": {
+  "Version": "0.76.2"
+ },
+ "ReportID": "01a23852-8542-7562-9c05-baec8b53655d",
+ "CreatedAt": "2026-12-02T19:54:21.890356212Z",
+ "ArtifactID": "sha256:3a7b05f08344feaeadad203d5623eaa77cfa15fe74d623b2eef332b6b769a78b",
+ "ArtifactName": "/work/image.tar",
+ "ArtifactType": "container_image",
+ "Results": [
+  {
+   "Target": "/work/image.tar (alpine 3.22.3)",
+   "Class": "os-pkgs",
+   "Type": "alpine",
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2026-140044",
+     "PkgID": "busybox@1.37.0-r20",
+     "PkgName": "busybox",
+     "InstalledVersion": "1.37.0-r20",
+     "FixedVersion": "1.37.0-r21",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-140044",
+     "Title": "busybox: BusyBox: Information disclosure via unconfigured HTTP daemon document root",
+     "Severity": "HIGH"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-31789",
+     "PkgID": "libcrypto3@3.5.5-r0",
+     "PkgName": "libcrypto3",
+     "InstalledVersion": "3.5.5-r0",
+     "FixedVersion": "3.5.6-r0",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-31789",
+     "Title": "openssl: OpenSSL: Heap buffer overflow on 32-bit systems from large X.509 certificate processing",
+     "Severity": "CRITICAL"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-107496",
+     "PkgID": "libcrypto3@3.5.5-r0",
+     "PkgName": "libcrypto3",
+     "InstalledVersion": "3.5.5-r0",
+     "FixedVersion": "3.5.9-r1",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-107496",
+     "Title": "openssl: openssl: Denial of Service via crafted EC certificate in CMS encryption",
+     "Severity": "MEDIUM"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-107493",
+     "PkgID": "libcrypto3@3.5.5-r0",
+     "PkgName": "libcrypto3",
+     "InstalledVersion": "3.5.5-r0",
+     "FixedVersion": "3.5.9-r2",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-107493",
+     "Title": "openssl: openssl: Denial of Service via malformed PEM data in PEM_X509_INFO_read_bio_ex",
+     "Severity": "LOW"
+    }
+   ]
+  },
+  {
+   "Target": "usr/bin/gitleaks",
+   "Class": "lang-pkgs",
+   "Type": "gobinary",
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2026-63209",
+     "VendorIDs": [
+      "GHSA-259r-337f-4rfw"
+     ],
+     "PkgID": "github.com/klauspost/compress@v1.17.11",
+     "PkgName": "github.com/klauspost/compress",
+     "InstalledVersion": "v1.17.11",
+     "FixedVersion": "1.18.7",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-63209",
+     "Title": "github.com/klauspost/compress: klauspost/compress: Denial of Service via integer overflow in dictionary processing",
+     "Severity": "HIGH"
+    },
+    {
+     "VulnerabilityID": "CVE-2025-11579",
+     "VendorIDs": [
+      "GHSA-rwvp-r38j-9rgg"
+     ],
+     "PkgID": "github.com/nwaples/rardecode/v2@v2.1.0",
+     "PkgName": "github.com/nwaples/rardecode/v2",
+     "InstalledVersion": "v2.1.0",
+     "FixedVersion": "2.2.0",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2025-11579",
+     "Title": "github.com/nwaples/rardecode: RarDecode Out Of Memory Crash",
+     "Severity": "MEDIUM"
+    },
+    {
+     "VulnerabilityID": "GO-2026-5932",
+     "PkgID": "golang.org/x/crypto@v0.35.0",
+     "PkgName": "golang.org/x/crypto",
+     "InstalledVersion": "v0.35.0",
+     "FixedVersion": "0.58.1-0.20261009181718-2f1f834330b2",
+     "Status": "fixed",
+     "Title": "The golang.org/x/crypto/openpgp package is unmaintained, unsafe by design, and has known security issues",
+     "Severity": "UNKNOWN"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-27139",
+     "VendorIDs": [
+      "GO-2026-4602"
+     ],
+     "PkgID": "stdlib@v1.24.13",
+     "PkgName": "stdlib",
+     "InstalledVersion": "v1.24.13",
+     "FixedVersion": "1.25.8, 1.26.1",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-27139",
+     "Title": "os: FileInfo can escape from a Root in golang os module",
+     "Severity": "LOW"
+    }
+   ]
+  }
+ ]
+}
