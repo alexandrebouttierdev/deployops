@@ -89,7 +89,7 @@ require-db:
 
 ## ---------------------------------------------------------------- Backend
 
-.PHONY: fmt fmt-check vet test test-integration test-docker test-e2e build run-api run-worker
+.PHONY: fmt fmt-check vet test test-integration test-docker test-e2e test-acme build run-api run-worker
 fmt: ## Formate le code Go
 	gofmt -w cmd internal migrations
 
@@ -99,7 +99,7 @@ fmt-check: ## Vérifie le formatage Go
 vet: ## Analyse statique go vet (unitaire et intégration)
 	$(GO) vet ./...
 	$(GO) vet -tags integration ./...
-	$(GO) vet -tags docker,e2e ./...
+	$(GO) vet -tags docker,e2e,acme ./...
 
 test: ## Tests unitaires Go
 	$(GO) test -race -count=1 ./...
@@ -114,6 +114,14 @@ test-docker: ## Tests du client Docker (démon Docker et `make builder` requis)
 test-e2e: ## Pipeline de bout en bout : PostgreSQL, Docker et builder requis
 	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }
 	$(GO) test -count=1 -tags e2e ./internal/e2e/
+
+PEBBLE_VERSION := v2.10.3
+PEBBLE_BIN     := $(CURDIR)/var/bin
+test-acme: ## Certificats ACME contre Pebble (autorité de test de Let's Encrypt, compilée localement)
+	GOBIN=$(PEBBLE_BIN) $(GO) install github.com/letsencrypt/pebble/v2/cmd/pebble@$(PEBBLE_VERSION) github.com/letsencrypt/pebble/v2/cmd/pebble-challtestsrv@$(PEBBLE_VERSION)
+	$(GO) mod download github.com/letsencrypt/pebble/v2@$(PEBBLE_VERSION)
+	PATH="$(PEBBLE_BIN):$$PATH" DEPLOYOPS_PEBBLE_DIR="$$($(GO) env GOMODCACHE)/github.com/letsencrypt/pebble/v2@$(PEBBLE_VERSION)" \
+		$(GO) test -count=1 -tags acme ./internal/infrastructure/acme/
 
 build: ## Compile bin/deployops-api et bin/deployops-worker
 	CGO_ENABLED=0 $(GO) build $(GO_BUILD_FLAGS) -o $(BIN_DIR)/deployops-api ./cmd/api
