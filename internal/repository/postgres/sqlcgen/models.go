@@ -25,6 +25,18 @@ type Application struct {
 	UpdatedAt       time.Time
 }
 
+type ApplicationEnvVar struct {
+	ID             uuid.UUID
+	ApplicationID  uuid.UUID
+	Environment    string
+	Key            string
+	Value          *string
+	EncryptedValue []byte
+	IsSecret       bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type ApplicationEnvironment struct {
 	ApplicationID uuid.UUID
 	Environment   string

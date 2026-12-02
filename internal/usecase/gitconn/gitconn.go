@@ -74,9 +74,6 @@ func NewService(store Store, cipher Cipher, provider ProviderFactory, logger *sl
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
 
-// TokenContext is the encryption context of a connection token.
-func TokenContext(id uuid.UUID) string { return "git_connection:" + id.String() + ":token" }
-
 var errConnectionNotFound = apperror.New(apperror.KindNotFound, "Connexion Git introuvable.")
 
 // CreateInput describes a new connection.
@@ -121,7 +118,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		ExternalAccountID: acc.ExternalID, AccountLogin: acc.Login, TokenExpiresAt: acc.TokenExpiresAt,
 		Status: git.ConnectionActive, LastVerifiedAt: now, CreatedBy: p.UserID,
 	}
-	enc, err := s.cipher.Encrypt([]byte(token.Reveal()), TokenContext(c.ID))
+	enc, err := s.cipher.Encrypt([]byte(token.Reveal()), git.TokenContext(c.ID))
 	if err != nil {
 		return git.Connection{}, fmt.Errorf("encrypt token: %w", err)
 	}
@@ -216,7 +213,7 @@ func (s *Service) ReplaceToken(ctx context.Context, p authz.Principal, id uuid.U
 		return git.Connection{}, apperror.New(apperror.KindValidation, "Le token appartient à un autre compte.",
 			apperror.Detail{Field: "token", Message: fmt.Sprintf("Le token doit appartenir au compte %s.", c.AccountLogin)})
 	}
-	enc, err := s.cipher.Encrypt([]byte(token.Reveal()), TokenContext(id))
+	enc, err := s.cipher.Encrypt([]byte(token.Reveal()), git.TokenContext(id))
 	if err != nil {
 		return git.Connection{}, fmt.Errorf("encrypt token: %w", err)
 	}
@@ -320,7 +317,7 @@ func (s *Service) client(ctx context.Context, id uuid.UUID) (git.Connection, Pro
 	if err != nil {
 		return git.Connection{}, nil, err
 	}
-	plain, err := s.cipher.Decrypt(enc, TokenContext(id))
+	plain, err := s.cipher.Decrypt(enc, git.TokenContext(id))
 	if err != nil {
 		return git.Connection{}, nil, fmt.Errorf("decrypt token of connection %s: %w", id, err)
 	}

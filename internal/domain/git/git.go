@@ -106,6 +106,9 @@ func (c Connection) TokenExpiringAt(now time.Time) bool {
 	return c.TokenExpiresAt != nil && c.TokenExpiresAt.Sub(now) < ExpiryWarning
 }
 
+// TokenContext is the encryption context of a connection token (ADR-005).
+func TokenContext(id uuid.UUID) string { return "git_connection:" + id.String() + ":token" }
+
 // MaxNameLength bounds connection names.
 const MaxNameLength = 100
 

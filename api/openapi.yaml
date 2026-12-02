@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -633,6 +633,99 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/applications/{id}/environments/{environment}/variables:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+    get:
+      tags: [applications]
+      operationId: listEnvironmentVariables
+      summary: Variables d'un environnement
+      description: |
+        Permission `applications:read`. La valeur d'une variable secrète
+        n'est jamais renvoyée (`value: null`).
+      responses:
+        "200":
+          description: Variables triées par nom
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EnvironmentVariable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/environments/{environment}/variables/{key}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    put:
+      tags: [applications]
+      operationId: setEnvironmentVariable
+      summary: Crée ou remplace une variable
+      description: |
+        Permission `applications:write`. Une variable secrète est chiffrée au
+        repos (ADR-005) et ne peut plus être lue par l'API. Le préfixe
+        `DEPLOYOPS_` est réservé.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties:
+                value:
+                  type: string
+                  maxLength: 32768
+                is_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Variable enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvironmentVariable"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [applications]
+      operationId: deleteEnvironmentVariable
+      summary: Supprime une variable
+      responses:
+        "204":
+          description: Variable supprimée
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     EnvironmentName:
@@ -1004,6 +1097,20 @@ components:
           maximum: 65535
         health_check_path:
           type: string
+    EnvironmentVariable:
+      type: object
+      required: [key, value, is_secret, updated_at]
+      properties:
+        key:
+          type: string
+        value:
+          type: [string, "null"]
+          description: Toujours `null` pour une variable secrète.
+        is_secret:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
     Error:
       description: Format d'erreur normalisé (spécification §8.3).
       type: object

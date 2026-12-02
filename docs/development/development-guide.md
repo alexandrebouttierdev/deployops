@@ -73,6 +73,22 @@ La commande échoue si un administrateur existe déjà. En développement HTTP
 local, `DEPLOYOPS_SESSION_COOKIE_SECURE=false` (valeur de `.env.example`) est
 nécessaire pour que le navigateur renvoie le cookie de session.
 
+## Clé de chiffrement (ADR-005)
+
+`make env` génère `DEPLOYOPS_ENCRYPTION_KEY` dans `.env`. Elle protège les
+tokens Git et les variables secrètes : la perdre rend ces valeurs
+irrécupérables.
+
+Rotation :
+
+```bash
+deployops-api generate-encryption-key          # nouvelle clé
+# DEPLOYOPS_ENCRYPTION_KEY=<nouvelle>, DEPLOYOPS_ENCRYPTION_PREVIOUS_KEYS=<ancienne>
+# puis redémarrer l'API et le Worker
+deployops-api reencrypt                        # idempotent, relançable
+# une fois « en échec : 0 », vider DEPLOYOPS_ENCRYPTION_PREVIOUS_KEYS et redémarrer
+```
+
 ## Intégration continue
 
 `.github/workflows/ci.yml` exécute trois jobs sans aucun secret externe :

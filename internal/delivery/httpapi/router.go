@@ -23,6 +23,7 @@ type Dependencies struct {
 	// Feature services; the routes of a nil service are not registered.
 	GitConnections GitConnectionService
 	Applications   ApplicationService
+	EnvVars        EnvVarService
 	// TrustedProxies lists the IPs/CIDRs allowed to set forwarding headers.
 	TrustedProxies []string
 	// TrustedOrigins lists the browser origins, besides the API's own, that
@@ -93,6 +94,13 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.DELETE("/applications/:id", a.remove)
 		authed.PUT("/applications/:id/environments/:environment", a.putEnvironment)
 		authed.DELETE("/applications/:id/environments/:environment", a.deleteEnvironment)
+	}
+
+	if deps.EnvVars != nil {
+		e := &envVarHandlers{svc: deps.EnvVars, logger: deps.Logger}
+		authed.GET("/applications/:id/environments/:environment/variables", e.list)
+		authed.PUT("/applications/:id/environments/:environment/variables/:key", e.put)
+		authed.DELETE("/applications/:id/environments/:environment/variables/:key", e.remove)
 	}
 
 	r.NoRoute(func(c *gin.Context) {

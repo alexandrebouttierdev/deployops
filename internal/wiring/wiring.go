@@ -14,6 +14,7 @@ import (
 	"deployops/internal/infrastructure/gitprovider"
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/apps"
+	"deployops/internal/usecase/envvars"
 	"deployops/internal/usecase/gitconn"
 )
 
@@ -39,4 +40,9 @@ func GitConnections(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyr
 // Applications builds the application use case.
 func Applications(pool *pgxpool.Pool, gitConnections *gitconn.Service, logger *slog.Logger) *apps.Service {
 	return apps.NewService(postgres.NewApplications(pool), gitConnections, logger.With("component", "applications"), nil)
+}
+
+// EnvVars builds the environment variable use case.
+func EnvVars(pool *pgxpool.Pool, keys *encryption.Keyring, logger *slog.Logger) *envvars.Service {
+	return envvars.NewService(postgres.NewEnvVars(pool), keys, logger.With("component", "envvars"), nil)
 }

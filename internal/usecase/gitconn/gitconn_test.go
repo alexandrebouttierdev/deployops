@@ -248,7 +248,7 @@ func TestCreate(t *testing.T) {
 	if bytes.Contains(enc, []byte("ghp_valid")) {
 		t.Fatal("the token must be stored encrypted")
 	}
-	plain, err := f.keys.Decrypt(enc, TokenContext(c.ID))
+	plain, err := f.keys.Decrypt(enc, git.TokenContext(c.ID))
 	if err != nil || string(plain) != "ghp_valid" {
 		t.Fatalf("stored token = %q, %v", plain, err)
 	}
@@ -348,7 +348,7 @@ func TestReplaceToken(t *testing.T) {
 	if err != nil || updated.Status != git.ConnectionActive || !updated.LastVerifiedAt.Equal(t0.Add(time.Hour)) {
 		t.Fatalf("ReplaceToken = %+v, %v", updated, err)
 	}
-	plain, _ := f.keys.Decrypt(f.store.tokens[c.ID], TokenContext(c.ID))
+	plain, _ := f.keys.Decrypt(f.store.tokens[c.ID], git.TokenContext(c.ID))
 	if string(plain) != "ghp_renewed" {
 		t.Fatalf("stored token = %q", plain)
 	}

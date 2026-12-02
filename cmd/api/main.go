@@ -40,6 +40,7 @@ const usage = `Usage:
   deployops-api create-admin --email E   create the initial administrator
                                          (password read from standard input)
   deployops-api generate-encryption-key  print a new random encryption key
+  deployops-api reencrypt                re-encrypt secrets with the current key
 `
 
 func main() {
@@ -47,6 +48,8 @@ func main() {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "create-admin":
 		err = runCreateAdmin(os.Args[2:], os.Stdin, os.Stderr)
+	case len(os.Args) == 2 && os.Args[1] == "reencrypt":
+		err = runReencrypt(os.Stdout)
 	case len(os.Args) == 2 && os.Args[1] == "generate-encryption-key":
 		var key string
 		if key, err = encryption.GenerateKey(nil); err == nil {
@@ -136,6 +139,7 @@ func run() error {
 		Cookie:         httpapi.CookieConfig{Secure: cfg.Auth.CookieSecure},
 		GitConnections: gitConnections,
 		Applications:   wiring.Applications(pool, gitConnections, logger),
+		EnvVars:        wiring.EnvVars(pool, keys, logger),
 		TrustedProxies: cfg.API.TrustedProxies,
 		TrustedOrigins: origins,
 	})
