@@ -135,6 +135,7 @@ func run() error {
 		origins = append(origins, o)
 	}
 	gitConnections := wiring.GitConnections(cfg, pool, keys, logger)
+	envVars := wiring.EnvVars(pool, keys, logger)
 	tasks := queue.NewClient(rdb)
 	defer func() {
 		if err := tasks.Close(); err != nil {
@@ -148,7 +149,8 @@ func run() error {
 		Cookie:         httpapi.CookieConfig{Secure: cfg.Auth.CookieSecure},
 		GitConnections: gitConnections,
 		Applications:   wiring.Applications(pool, gitConnections, logger),
-		EnvVars:        wiring.EnvVars(pool, keys, logger),
+		EnvVars:        envVars,
+		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, logger),
 		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),
 		WebhookLimiter: ratelimit.New(webhookBurst, webhookEvery),
 		PublicURL:      cfg.PublicURL,

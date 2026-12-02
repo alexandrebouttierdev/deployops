@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -34,6 +34,8 @@ tags:
     description: Applications et environnements logiques (ADR-007)
   - name: webhooks
     description: Webhooks GitHub et GitLab (ADR-006)
+  - name: deployments
+    description: Déploiements, étapes et logs (ADR-008, ADR-009)
 paths:
   /health:
     get:
@@ -841,6 +843,198 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/deployments:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [deployments]
+      operationId: listDeployments
+      summary: Historique des déploiements d'une application
+      description: Permission `deployments:read`. Du plus récent au plus ancien.
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            $ref: "#/components/schemas/EnvironmentName"
+        - $ref: "#/components/parameters/Page"
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Une page de déploiements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, per_page, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Deployment"
+                  page:
+                    type: integer
+                  per_page:
+                    type: integer
+                  total:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/environments/{environment}/deployments:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+    post:
+      tags: [deployments]
+      operationId: deployEnvironment
+      summary: Déploie la tête de la branche suivie
+      description: |
+        Permission `deployments:trigger`. Le déploiement est créé en `queued`
+        puis exécuté par le Worker : suivez-le avec `GET /deployments/{id}`.
+      responses:
+        "202":
+          description: Déploiement créé et mis en file
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/deployments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [deployments]
+      operationId: getDeployment
+      summary: Détail d'un déploiement et de ses étapes
+      responses:
+        "200":
+          description: Déploiement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/deployments/{id}/logs:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [deployments]
+      operationId: getDeploymentLogs
+      summary: Logs d'un déploiement
+      description: |
+        Lignes dont le numéro est supérieur à `after` : interrogez
+        régulièrement avec le dernier numéro reçu pour suivre un déploiement
+        en direct. Les secrets sont masqués (`***`).
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2000
+            default: 2000
+      responses:
+        "200":
+          description: Lignes de logs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LogLine"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/deployments/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [deployments]
+      operationId: cancelDeployment
+      summary: Annule un déploiement
+      description: Un déploiement en file est annulé immédiatement ; un déploiement en cours l'est dès que le Worker le constate.
+      responses:
+        "200":
+          description: Annulation enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/deployments/{id}/redeploy:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [deployments]
+      operationId: redeployDeployment
+      summary: Redéploie la version d'un déploiement réussi
+      description: |
+        Même image (par digest) et même configuration figée, sans build ;
+        les variables actuelles de l'environnement sont utilisées (§13.4).
+      responses:
+        "202":
+          description: Redéploiement créé et mis en file
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   parameters:
     EnvironmentName:
@@ -1274,6 +1468,120 @@ components:
               processed_at:
                 type: [string, "null"]
                 format: date-time
+    DeploymentStatus:
+      type: string
+      enum: [queued, preparing, building, scanning, blocked, deploying, verifying, succeeded, failed, cancelled]
+    DeploymentStep:
+      type: object
+      required: [name, status, started_at, ended_at, error_summary]
+      properties:
+        name:
+          type: string
+          enum: [prepare, clone, build, scan, deploy, verify]
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, skipped, cancelled]
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        error_summary:
+          type: string
+    Deployment:
+      type: object
+      required: [id, application_id, environment, status, trigger, triggered_by, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, error_summary, steps, queued_at, started_at, finished_at, cancel_requested]
+      properties:
+        id:
+          type: string
+          format: uuid
+        application_id:
+          type: string
+          format: uuid
+        environment:
+          $ref: "#/components/schemas/EnvironmentName"
+        status:
+          $ref: "#/components/schemas/DeploymentStatus"
+        trigger:
+          type: string
+          enum: [webhook, manual, redeploy]
+        triggered_by:
+          type: [string, "null"]
+          format: uuid
+        source_deployment_id:
+          type: [string, "null"]
+          format: uuid
+        branch:
+          type: string
+        commit_sha:
+          type: string
+        commit_message:
+          type: string
+        image_ref:
+          type: string
+          description: Tag lisible de l'image construite.
+        image_digest:
+          type: string
+          description: Identifiant immuable de l'image déployée (`sha256:…`).
+        error_summary:
+          type: string
+          description: Cause compréhensible d'un échec, sans secret.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeploymentStep"
+        queued_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        cancel_requested:
+          type: boolean
+    DeploymentDetail:
+      allOf:
+        - $ref: "#/components/schemas/Deployment"
+        - type: object
+          required: [config, compose_file]
+          properties:
+            config:
+              type: object
+              description: Configuration de l'application figée avec le déploiement.
+              required: [slug, build_context, dockerfile_path, container_port, health_check_path]
+              properties:
+                slug:
+                  type: string
+                build_context:
+                  type: string
+                dockerfile_path:
+                  type: string
+                container_port:
+                  type: integer
+                health_check_path:
+                  type: string
+            compose_file:
+              type: string
+              description: Fichier Compose généré ; aucune valeur de variable n'y figure.
+    LogLine:
+      type: object
+      required: [seq, step, stream, line, created_at]
+      properties:
+        seq:
+          type: integer
+        step:
+          type: string
+        stream:
+          type: string
+          enum: [stdout, stderr, system]
+        line:
+          type: string
+        created_at:
+          type: string
+          format: date-time
     Error:
       description: Format d'erreur normalisé (spécification §8.3).
       type: object
