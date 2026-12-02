@@ -24,6 +24,7 @@ import (
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
+	"deployops/internal/wiring"
 )
 
 // Sign-in throttling (ADR-004).
@@ -117,6 +118,12 @@ func run() error {
 		return fmt.Errorf("prepare authentication: %w", err)
 	}
 
+	keys, err := wiring.Keyring(cfg)
+	if err != nil {
+		return err
+	}
+	logger.Info("encryption keyring ready", "current_key_id", keys.CurrentKeyID(), "previous_keys", len(cfg.Encryption.PreviousKeys))
+
 	origins := cfg.API.TrustedOrigins
 	if o := cfg.PublicOrigin(); o != "" {
 		origins = append(origins, o)
@@ -126,6 +133,7 @@ func run() error {
 		Probe:          probe.NewHandler(healthSvc, logger),
 		Auth:           authSvc,
 		Cookie:         httpapi.CookieConfig{Secure: cfg.Auth.CookieSecure},
+		GitConnections: wiring.GitConnections(cfg, pool, keys, logger),
 		TrustedProxies: cfg.API.TrustedProxies,
 		TrustedOrigins: origins,
 	})

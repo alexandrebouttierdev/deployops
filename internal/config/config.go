@@ -33,9 +33,15 @@ type Config struct {
 	Auth     AuthConfig
 	// Encryption holds the keys protecting secrets at rest (ADR-005).
 	Encryption EncryptionConfig
+	Git        GitConfig
 	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
 	// empty when unknown. It is trusted as a browser origin.
 	PublicURL string
+}
+
+type GitConfig struct {
+	// AllowInsecureHTTP accepts http:// provider API URLs (tests, labs).
+	AllowInsecureHTTP bool
 }
 
 type EncryptionConfig struct {
@@ -157,6 +163,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Auth.CookieSecure = l.bool("SESSION_COOKIE_SECURE", true)
 	cfg.Auth.HashConcurrency = l.int("AUTH_HASH_CONCURRENCY", 2, 1, 64)
 	cfg.Encryption = l.encryption()
+	cfg.Git.AllowInsecureHTTP = l.bool("GIT_ALLOW_INSECURE_HTTP", false)
 
 	if cfg.Auth.SessionIdleTimeout > cfg.Auth.SessionTTL {
 		l.fail("SESSION_IDLE_TIMEOUT", "must not exceed %sSESSION_TTL (%s)", Prefix, cfg.Auth.SessionTTL)
@@ -184,6 +191,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("session_idle_timeout", c.Auth.SessionIdleTimeout.String()),
 		slog.Bool("session_cookie_secure", c.Auth.CookieSecure),
 		slog.Any("encryption", c.Encryption),
+		slog.Bool("git_allow_insecure_http", c.Git.AllowInsecureHTTP),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),
 		slog.String("redis_addr", c.Redis.Addr),

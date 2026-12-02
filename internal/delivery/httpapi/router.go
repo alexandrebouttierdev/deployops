@@ -20,6 +20,8 @@ type Dependencies struct {
 	Probe  *probe.Handler
 	Auth   AuthService
 	Cookie CookieConfig
+	// Feature services; the routes of a nil service are not registered.
+	GitConnections GitConnectionService
 	// TrustedProxies lists the IPs/CIDRs allowed to set forwarding headers.
 	TrustedProxies []string
 	// TrustedOrigins lists the browser origins, besides the API's own, that
@@ -67,6 +69,19 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	// Routes below require an authenticated session.
 	authed := v1.Group("", authH.requireSession)
 	authed.GET("/auth/me", authH.me)
+
+	if deps.GitConnections != nil {
+		g := &gitConnectionHandlers{svc: deps.GitConnections, logger: deps.Logger, now: deps.Now}
+		authed.GET("/git-connections", g.list)
+		authed.POST("/git-connections", g.create)
+		authed.GET("/git-connections/:id", g.get)
+		authed.PATCH("/git-connections/:id", g.update)
+		authed.DELETE("/git-connections/:id", g.remove)
+		authed.PUT("/git-connections/:id/token", g.replaceToken)
+		authed.POST("/git-connections/:id/verify", g.verify)
+		authed.GET("/git-connections/:id/repositories", g.repositories)
+		authed.GET("/git-connections/:id/repositories/:repo/branches", g.branches)
+	}
 
 	r.NoRoute(func(c *gin.Context) {
 		abortWithError(c, http.StatusNotFound, CodeNotFound, "Ressource introuvable.", nil)

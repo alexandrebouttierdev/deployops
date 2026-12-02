@@ -22,6 +22,7 @@ import (
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
+	"deployops/internal/wiring"
 )
 
 const probeShutdownTimeout = 5 * time.Second
@@ -87,7 +88,16 @@ func run() error {
 		logger.With("component", "auth"),
 		auth.Options{Policy: session.Policy{TTL: cfg.Auth.SessionTTL, IdleTimeout: cfg.Auth.SessionIdleTimeout}})
 
-	mux := tasks.NewMux(tasks.Dependencies{Logger: logger, Sessions: authSvc})
+	keys, err := wiring.Keyring(cfg)
+	if err != nil {
+		return err
+	}
+
+	mux := tasks.NewMux(tasks.Dependencies{
+		Logger:   logger,
+		Sessions: authSvc,
+		Git:      wiring.GitConnections(cfg, pool, keys, logger),
+	})
 	if err := taskSrv.Start(mux); err != nil {
 		return fmt.Errorf("start task server: %w", err)
 	}

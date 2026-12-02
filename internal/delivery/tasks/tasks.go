@@ -16,7 +16,8 @@ import (
 
 // Task types.
 const (
-	TypeSessionPurge = "session:purge"
+	TypeSessionPurge         = "session:purge"
+	TypeGitVerifyConnections = "git:verify-connections"
 )
 
 // SessionPurger deletes ended sessions.
@@ -24,10 +25,16 @@ type SessionPurger interface {
 	PurgeSessions(ctx context.Context) (int64, error)
 }
 
+// GitVerifier re-checks every Git connection.
+type GitVerifier interface {
+	VerifyAll(ctx context.Context) (invalid int, err error)
+}
+
 // Dependencies are the use cases the Worker executes.
 type Dependencies struct {
 	Logger   *slog.Logger
 	Sessions SessionPurger
+	Git      GitVerifier
 }
 
 // NewMux registers the task handlers.
@@ -39,6 +46,15 @@ func NewMux(deps Dependencies) *asynq.ServeMux {
 			return fmt.Errorf("purge sessions: %w", err)
 		}
 		deps.Logger.InfoContext(ctx, "sessions purged", "deleted", n)
+		return nil
+	})
+	mux.HandleFunc(TypeGitVerifyConnections, func(ctx context.Context, _ *asynq.Task) error {
+		invalid, err := deps.Git.VerifyAll(ctx)
+		deps.Logger.InfoContext(ctx, "git connections verified", "invalid", invalid)
+		if err != nil {
+			// Provider outages: retried later, other connections were checked.
+			return fmt.Errorf("verify git connections: %w", err)
+		}
 		return nil
 	})
 	return mux
@@ -55,6 +71,16 @@ func Periodic() []queue.Periodic {
 			asynq.MaxRetry(3),
 			asynq.Timeout(time.Minute),
 			asynq.Unique(50 * time.Minute),
+		},
+	}, {
+		// Daily, at a minute unlikely to collide with other schedules.
+		Cron: "17 3 * * *",
+		Task: asynq.NewTask(TypeGitVerifyConnections, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueLow),
+			asynq.MaxRetry(3),
+			asynq.Timeout(10 * time.Minute),
+			asynq.Unique(23 * time.Hour),
 		},
 	}}
 }

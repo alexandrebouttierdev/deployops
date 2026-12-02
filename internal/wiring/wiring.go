@@ -1,0 +1,36 @@
+// Package wiring builds the use cases shared by the API and the Worker
+// from the configuration, so that both processes assemble them the same way.
+package wiring
+
+import (
+	"fmt"
+	"log/slog"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"deployops/internal/config"
+	"deployops/internal/domain/git"
+	"deployops/internal/infrastructure/encryption"
+	"deployops/internal/infrastructure/gitprovider"
+	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/gitconn"
+)
+
+// Keyring builds the encryption keyring (ADR-005).
+func Keyring(cfg config.Config) (*encryption.Keyring, error) {
+	k, err := encryption.NewKeyring(cfg.Encryption.Key, cfg.Encryption.PreviousKeys...)
+	if err != nil {
+		return nil, fmt.Errorf("encryption keys: %w", err)
+	}
+	return k, nil
+}
+
+// GitConnections builds the Git connection use case.
+func GitConnections(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, logger *slog.Logger) *gitconn.Service {
+	hc := gitprovider.NewHTTPClient()
+	factory := func(kind git.ProviderKind, apiURL string, token git.Token) (gitconn.Provider, error) {
+		return gitprovider.New(kind, apiURL, token, hc)
+	}
+	return gitconn.NewService(postgres.NewGitConnections(pool), keys, factory,
+		logger.With("component", "git"), gitconn.Options{AllowInsecureHTTP: cfg.Git.AllowInsecureHTTP})
+}

@@ -14,15 +14,17 @@ import (
 type Action string
 
 const (
-	ApplicationsRead   Action = "applications:read"
-	ApplicationsWrite  Action = "applications:write"
-	DeploymentsRead    Action = "deployments:read"
-	DeploymentsTrigger Action = "deployments:trigger"
-	DomainsWrite       Action = "domains:write"
-	SettingsRead       Action = "settings:read"
-	SettingsManage     Action = "settings:manage"
-	UsersManage        Action = "users:manage"
-	AuditRead          Action = "audit:read"
+	ApplicationsRead     Action = "applications:read"
+	ApplicationsWrite    Action = "applications:write"
+	DeploymentsRead      Action = "deployments:read"
+	DeploymentsTrigger   Action = "deployments:trigger"
+	DomainsWrite         Action = "domains:write"
+	GitConnectionsRead   Action = "git_connections:read"
+	GitConnectionsManage Action = "git_connections:manage"
+	SettingsRead         Action = "settings:read"
+	SettingsManage       Action = "settings:manage"
+	UsersManage          Action = "users:manage"
+	AuditRead            Action = "audit:read"
 )
 
 // policy lists, for each action, the roles allowed to perform it. An action
@@ -33,10 +35,14 @@ var policy = map[Action][]user.Role{
 	ApplicationsWrite:  {user.RoleAdministrator, user.RoleDeveloper},
 	DeploymentsTrigger: {user.RoleAdministrator, user.RoleDeveloper},
 	DomainsWrite:       {user.RoleAdministrator, user.RoleDeveloper},
-	SettingsRead:       {user.RoleAdministrator},
-	SettingsManage:     {user.RoleAdministrator},
-	UsersManage:        {user.RoleAdministrator},
-	AuditRead:          {user.RoleAdministrator},
+	// Developers pick repositories and branches when configuring an
+	// application; only administrators add or change credentials.
+	GitConnectionsRead:   {user.RoleAdministrator, user.RoleDeveloper},
+	GitConnectionsManage: {user.RoleAdministrator},
+	SettingsRead:         {user.RoleAdministrator},
+	SettingsManage:       {user.RoleAdministrator},
+	UsersManage:          {user.RoleAdministrator},
+	AuditRead:            {user.RoleAdministrator},
 }
 
 // Principal is the authenticated actor of a request.
@@ -85,6 +91,7 @@ var allActions = []Action{
 	ApplicationsRead, ApplicationsWrite,
 	DeploymentsRead, DeploymentsTrigger,
 	DomainsWrite,
+	GitConnectionsRead, GitConnectionsManage,
 	SettingsRead, SettingsManage,
 	UsersManage, AuditRead,
 }

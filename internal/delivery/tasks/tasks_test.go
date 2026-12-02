@@ -40,8 +40,23 @@ func TestSessionPurgeHandler(t *testing.T) {
 	}
 }
 
+type verifier struct{ err error }
+
+func (v verifier) VerifyAll(context.Context) (int, error) { return 1, v.err }
+
+func TestGitVerifyHandler(t *testing.T) {
+	mux := NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Git: verifier{}})
+	if err := mux.ProcessTask(context.Background(), asynq.NewTask(TypeGitVerifyConnections, nil)); err != nil {
+		t.Fatal(err)
+	}
+	mux = NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Git: verifier{err: errors.New("gitlab down")}})
+	if err := mux.ProcessTask(context.Background(), asynq.NewTask(TypeGitVerifyConnections, nil)); err == nil {
+		t.Fatal("failures must be reported for retry")
+	}
+}
+
 func TestPeriodicTasksAreRegisteredTypes(t *testing.T) {
-	mux := NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: &purger{}})
+	mux := NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: &purger{}, Git: verifier{}})
 	for _, p := range Periodic() {
 		if h, pattern := mux.Handler(p.Task); pattern == "" || h == nil {
 			t.Errorf("periodic task %q has no handler", p.Task.Type())

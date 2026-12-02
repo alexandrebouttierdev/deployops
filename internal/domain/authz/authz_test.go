@@ -19,15 +19,17 @@ func TestPolicyMatrix(t *testing.T) {
 		V = user.RoleViewer
 	)
 	want := map[Action][]user.Role{
-		ApplicationsRead:   {A, D, V},
-		DeploymentsRead:    {A, D, V},
-		ApplicationsWrite:  {A, D},
-		DeploymentsTrigger: {A, D},
-		DomainsWrite:       {A, D},
-		SettingsRead:       {A},
-		SettingsManage:     {A},
-		UsersManage:        {A},
-		AuditRead:          {A},
+		ApplicationsRead:     {A, D, V},
+		DeploymentsRead:      {A, D, V},
+		ApplicationsWrite:    {A, D},
+		DeploymentsTrigger:   {A, D},
+		DomainsWrite:         {A, D},
+		GitConnectionsRead:   {A, D},
+		GitConnectionsManage: {A},
+		SettingsRead:         {A},
+		SettingsManage:       {A},
+		UsersManage:          {A},
+		AuditRead:            {A},
 	}
 	if len(want) != len(allActions) {
 		t.Fatalf("matrix covers %d actions, policy has %d", len(want), len(allActions))
@@ -78,7 +80,7 @@ func TestRequire(t *testing.T) {
 
 func TestPermissionsOrder(t *testing.T) {
 	got := Permissions(user.RoleDeveloper)
-	want := []Action{ApplicationsRead, ApplicationsWrite, DeploymentsRead, DeploymentsTrigger, DomainsWrite}
+	want := []Action{ApplicationsRead, ApplicationsWrite, DeploymentsRead, DeploymentsTrigger, DomainsWrite, GitConnectionsRead}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Permissions(developer) = %v, want %v", got, want)
 	}

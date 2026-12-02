@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -28,6 +28,8 @@ tags:
     description: Sondes de santé
   - name: auth
     description: Connexion, session et utilisateur courant
+  - name: git
+    description: Connexions GitHub et GitLab, dépôts et branches (ADR-006)
 paths:
   /health:
     get:
@@ -159,7 +161,302 @@ paths:
                 $ref: "#/components/schemas/CurrentUser"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/git-connections:
+    get:
+      tags: [git]
+      operationId: listGitConnections
+      summary: Liste les connexions Git
+      description: Permission `git_connections:read`. Les tokens ne sont jamais renvoyés.
+      responses:
+        "200":
+          description: Connexions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GitConnection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [git]
+      operationId: createGitConnection
+      summary: Connecte un compte GitHub ou GitLab
+      description: |
+        Permission `git_connections:manage`. Le token est vérifié auprès du
+        fournisseur, puis chiffré au repos (ADR-005). Il n'est plus jamais
+        affiché.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGitConnectionRequest"
+      responses:
+        "201":
+          description: Connexion créée
+          headers:
+            Location:
+              description: URL de la connexion.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [git]
+      operationId: getGitConnection
+      summary: Détail d'une connexion
+      responses:
+        "200":
+          description: Connexion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [git]
+      operationId: renameGitConnection
+      summary: Renomme une connexion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        "200":
+          description: Connexion renommée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [git]
+      operationId: deleteGitConnection
+      summary: Supprime une connexion inutilisée
+      responses:
+        "204":
+          description: Connexion supprimée
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/git-connections/{id}/token:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    put:
+      tags: [git]
+      operationId: replaceGitConnectionToken
+      summary: Renouvelle le token
+      description: Le nouveau token doit appartenir au même compte.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  format: password
+                  maxLength: 1024
+      responses:
+        "200":
+          description: Token remplacé, connexion active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}/verify:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [git]
+      operationId: verifyGitConnection
+      summary: Revérifie la connexion auprès du fournisseur
+      responses:
+        "200":
+          description: Résultat enregistré (`status` et `last_error`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}/repositories:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/Page"
+      - $ref: "#/components/parameters/PerPage"
+    get:
+      tags: [git]
+      operationId: listGitRepositories
+      summary: Dépôts accessibles, lus en direct chez le fournisseur
+      responses:
+        "200":
+          description: Une page de dépôts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GitRepository"
+                  next_page:
+                    $ref: "#/components/schemas/NextPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}/repositories/{repo}/branches:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - name: repo
+        in: path
+        required: true
+        description: Identifiant du dépôt chez le fournisseur (`external_id`).
+        schema:
+          type: string
+          pattern: "^[1-9][0-9]{0,19}$"
+      - $ref: "#/components/parameters/Page"
+      - $ref: "#/components/parameters/PerPage"
+    get:
+      tags: [git]
+      operationId: listGitBranches
+      summary: Branches d'un dépôt
+      responses:
+        "200":
+          description: Une page de branches
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GitBranch"
+                  next_page:
+                    $ref: "#/components/schemas/NextPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
+  parameters:
+    ResourceID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Page:
+      name: page
+      in: query
+      description: Numéro de page, à partir de 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PerPage:
+      name: per_page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 30
   securitySchemes:
     sessionCookie:
       type: apiKey
@@ -227,6 +524,8 @@ components:
         - deployments:read
         - deployments:trigger
         - domains:write
+        - git_connections:read
+        - git_connections:manage
         - settings:read
         - settings:manage
         - users:manage
@@ -267,6 +566,99 @@ components:
               type: string
               format: date-time
               description: Expiration absolue de la session.
+    NextPage:
+      description: Page suivante, `null` sur la dernière page.
+      type: [integer, "null"]
+      minimum: 2
+    CreateGitConnectionRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, name, token]
+      properties:
+        provider:
+          type: string
+          enum: [github, gitlab]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        api_url:
+          type: string
+          format: uri
+          description: |
+            URL de l'API pour une instance auto-hébergée (HTTPS). Par défaut
+            https://api.github.com ou https://gitlab.com/api/v4.
+        token:
+          type: string
+          format: password
+          maxLength: 1024
+    GitConnection:
+      type: object
+      required: [id, provider, name, api_url, account_login, status, token_expires_at, token_expiring, last_verified_at, last_error, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          enum: [github, gitlab]
+        name:
+          type: string
+        api_url:
+          type: string
+          format: uri
+        account_login:
+          type: string
+        status:
+          type: string
+          enum: [active, invalid]
+        token_expires_at:
+          type: [string, "null"]
+          format: date-time
+        token_expiring:
+          type: boolean
+          description: Le token expire dans moins de 14 jours.
+        last_verified_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+          description: Message destiné à l'utilisateur, vide si la connexion est active.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    GitRepository:
+      type: object
+      required: [external_id, full_name, default_branch, web_url, private, updated_at]
+      properties:
+        external_id:
+          type: string
+        full_name:
+          type: string
+          examples: [acme/api]
+        default_branch:
+          type: string
+        web_url:
+          type: string
+          format: uri
+        private:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    GitBranch:
+      type: object
+      required: [name, commit_sha, protected]
+      properties:
+        name:
+          type: string
+        commit_sha:
+          type: string
+        protected:
+          type: boolean
     Error:
       description: Format d'erreur normalisé (spécification §8.3).
       type: object
@@ -304,6 +696,30 @@ components:
                   message:
                     type: string
   responses:
+    NotFound:
+      description: Ressource introuvable (`NOT_FOUND`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Droits insuffisants ou requête intersite refusée (`FORBIDDEN`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Conflit avec l'état actuel (`CONFLICT`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServiceUnavailable:
+      description: Service externe indisponible (`SERVICE_UNAVAILABLE`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     ValidationError:
       description: Requête invalide (`VALIDATION_ERROR`), détails par champ
       content:

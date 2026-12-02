@@ -10,6 +10,36 @@ import (
 	"github.com/google/uuid"
 )
 
+type GitConnection struct {
+	ID                uuid.UUID
+	Provider          string
+	Name              string
+	ApiUrl            string
+	CredentialKind    string
+	ExternalAccountID string
+	AccountLogin      string
+	EncryptedToken    []byte
+	TokenExpiresAt    *time.Time
+	Status            string
+	LastVerifiedAt    time.Time
+	LastError         string
+	CreatedBy         uuid.NullUUID
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type Repository struct {
+	ID              uuid.UUID
+	GitConnectionID uuid.UUID
+	ExternalID      string
+	FullName        string
+	DefaultBranch   string
+	CloneUrl        string
+	WebUrl          string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type Session struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
