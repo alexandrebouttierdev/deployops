@@ -20,6 +20,7 @@ import {
   type LogLine,
 } from "@/features/deployments/api";
 import { DeploymentStatusBadge } from "@/features/deployments/StatusBadge";
+import { DeploymentSecurity } from "@/features/security/DeploymentSecurity";
 import { ApiError } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/form-errors";
 import { formatDateTime } from "@/lib/format";
@@ -176,7 +177,7 @@ export function DeploymentPage() {
 
       <div className="space-y-6">
         {(cancel.isError || redeploy.isError) && <Alert>{errorMessage(cancel.error ?? redeploy.error)}</Alert>}
-        {d.status === "failed" && d.error_summary && <Alert>{d.error_summary}</Alert>}
+        {(d.status === "failed" || d.status === "blocked") && d.error_summary && <Alert>{d.error_summary}</Alert>}
 
         <Panel title="Étapes">
           <ol className="divide-y divide-line">
@@ -197,6 +198,8 @@ export function DeploymentPage() {
             ))}
           </ol>
         </Panel>
+
+        <DeploymentSecurity id={d.id} evaluated={d.security_gate !== null} />
 
         <Panel title="Logs">
           {logs.error ? <Alert>{errorMessage(logs.error)}</Alert> : <LogView lines={logs.lines} live={live} />}

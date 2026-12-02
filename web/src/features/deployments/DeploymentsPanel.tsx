@@ -92,7 +92,7 @@ export function DeploymentsPanel({ app, canTrigger }: { app: Application; canTri
                     </p>
                     <p className="text-sm text-muted">
                       {TRIGGER_LABELS[d.trigger]} · {formatDateTime(d.queued_at)}
-                      {d.error_summary && d.status === "failed" && <> · {d.error_summary}</>}
+                      {d.error_summary && (d.status === "failed" || d.status === "blocked") && <> · {d.error_summary}</>}
                     </p>
                   </div>
                   <DeploymentStatusBadge status={d.status} />

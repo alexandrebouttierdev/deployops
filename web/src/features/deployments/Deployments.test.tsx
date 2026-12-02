@@ -32,6 +32,8 @@ const deployment = (status: string, extra: Record<string, unknown> = {}) => ({
   started_at: null,
   finished_at: null,
   cancel_requested: false,
+  security_gate: null,
+  has_sbom: false,
   config: { slug: "mon-api", build_context: ".", dockerfile_path: "Dockerfile", container_port: 8080, health_check_path: "" },
   compose_file: "",
   ...extra,
