@@ -24,6 +24,7 @@ import (
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
+	"deployops/internal/usecase/scans"
 	"deployops/internal/wiring"
 )
 
@@ -159,6 +160,8 @@ func run() error {
 		Domains:        wiring.Domains(cfg, pool, tasks, logger),
 		DNSProviders:   wiring.DNSProviders(cfg, pool, keys, logger),
 		Challenges:     challenges,
+		Security: scans.NewService(postgres.NewSecurity(pool), postgres.NewApplications(pool), postgres.NewDeployments(pool),
+			cfg.Deploy.DataDir, nil),
 		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),
 		WebhookLimiter: ratelimit.New(webhookBurst, webhookEvery),
 		PublicURL:      cfg.PublicURL,

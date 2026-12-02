@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.8.0
+  version: 0.9.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -38,6 +38,8 @@ tags:
     description: Déploiements, étapes et logs (ADR-008, ADR-009)
   - name: domains
     description: Domaines, DNS Cloudflare et certificats (ADR-010, ADR-011)
+  - name: security
+    description: Politiques de sécurité, rapports des scanners, SBOM et Security Gate (ADR-012)
 paths:
   /health:
     get:
@@ -1405,6 +1407,156 @@ paths:
           $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/applications/{id}/security-policy:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [security]
+      operationId: getSecurityPolicy
+      summary: Politique de sécurité d'une application
+      description: Permission `applications:read`. Sans politique enregistrée, la politique par défaut est renvoyée (`is_default`).
+      responses:
+        "200":
+          description: Politique
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityPolicyView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [security]
+      operationId: putSecurityPolicy
+      summary: Enregistre la politique de sécurité
+      description: Permission `applications:write`. S'applique aux déploiements suivants ; chaque déploiement garde la politique appliquée.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecurityPolicy"
+      responses:
+        "200":
+          description: Politique enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityPolicyView"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/deployments/{id}/security:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [security]
+      operationId: getDeploymentSecurity
+      summary: Rapport de sécurité d'un déploiement
+      description: |
+        Permission `deployments:read`. Résultat du Security Gate, politique
+        appliquée et résumé de chaque scanner. Aucun secret détecté n'est
+        renvoyé en clair.
+      responses:
+        "200":
+          description: Rapport
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/deployments/{id}/security/findings:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [security]
+      operationId: listDeploymentFindings
+      summary: Constats des scanners
+      description: Permission `deployments:read`. Les plus graves d'abord ; au plus 1 000 constats conservés par scanner.
+      parameters:
+        - name: severity
+          in: query
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - name: scanner
+          in: query
+          schema:
+            $ref: "#/components/schemas/ScannerName"
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [vulnerability, secret, code, misconfiguration]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Une page de constats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Finding"
+                  total:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/deployments/{id}/sbom:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [security]
+      operationId: getDeploymentSBOM
+      summary: Télécharge la SBOM (CycloneDX)
+      description: Permission `deployments:read`. Produite par Syft sur l'image construite ; supprimée avec la rétention des logs.
+      responses:
+        "200":
+          description: Document CycloneDX JSON
+          content:
+            application/vnd.cyclonedx+json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     EnvironmentName:
@@ -1861,7 +2013,7 @@ components:
           type: string
     Deployment:
       type: object
-      required: [id, application_id, environment, status, trigger, triggered_by, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, error_summary, steps, queued_at, started_at, finished_at, cancel_requested]
+      required: [id, application_id, environment, status, trigger, triggered_by, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, error_summary, steps, queued_at, started_at, finished_at, cancel_requested, security_gate, has_sbom]
       properties:
         id:
           type: string
@@ -1911,6 +2063,20 @@ components:
           type: [string, "null"]
           format: date-time
         cancel_requested:
+          type: boolean
+        security_gate:
+          description: Résultat du Security Gate, null tant qu'il n'a pas été évalué.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [status, summary]
+              properties:
+                status:
+                  type: string
+                  enum: [passed, warning, failed]
+                summary:
+                  type: string
+        has_sbom:
           type: boolean
     DeploymentDetail:
       allOf:
@@ -2110,6 +2276,125 @@ components:
         created_at:
           type: string
           format: date-time
+    ScannerName:
+      type: string
+      enum: [gitleaks, hadolint, semgrep, trivy, grype, syft]
+    Severity:
+      type: string
+      enum: [critical, high, medium, low, info]
+    SecurityPolicy:
+      type: object
+      additionalProperties: false
+      required: [mode, scanners]
+      properties:
+        mode:
+          type: string
+          enum: [enforce, inform]
+          description: "`enforce` bloque le déploiement en cas de violation ; `inform` ne fait qu'avertir."
+        scanners:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScannerName"
+        required_scanners:
+          type: array
+          description: Scanners dont l'échec est une violation.
+          items:
+            $ref: "#/components/schemas/ScannerName"
+        max_findings:
+          type: object
+          description: Nombre maximal de constats par sévérité (secrets exclus) ; une sévérité absente est illimitée.
+          propertyNames:
+            $ref: "#/components/schemas/Severity"
+          additionalProperties:
+            type: integer
+            minimum: 0
+        block_on_secrets:
+          type: boolean
+    SecurityPolicyView:
+      type: object
+      required: [policy, is_default, updated_at]
+      properties:
+        policy:
+          $ref: "#/components/schemas/SecurityPolicy"
+        is_default:
+          type: boolean
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+    SecurityReport:
+      type: object
+      required: [gate, has_sbom, scans]
+      properties:
+        gate:
+          type: object
+          required: [status, summary, policy]
+          properties:
+            status:
+              type: string
+              enum: ["", passed, warning, failed]
+              description: Vide tant que le Security Gate n'a pas été évalué.
+            summary:
+              type: string
+            policy:
+              oneOf:
+                - type: "null"
+                - $ref: "#/components/schemas/SecurityPolicy"
+        has_sbom:
+          type: boolean
+        scans:
+          type: array
+          items:
+            type: object
+            required: [scanner, version, status, started_at, finished_at, counts, findings_stored, components, error]
+            properties:
+              scanner:
+                $ref: "#/components/schemas/ScannerName"
+              version:
+                type: string
+              status:
+                type: string
+                enum: [succeeded, failed, skipped]
+              started_at:
+                type: string
+                format: date-time
+              finished_at:
+                type: string
+                format: date-time
+              counts:
+                type: object
+                additionalProperties:
+                  type: integer
+              findings_stored:
+                type: integer
+              components:
+                type: integer
+              error:
+                type: string
+    Finding:
+      type: object
+      required: [scanner, category, severity, rule_id, title, component, version, fixed_version, location, reference]
+      properties:
+        scanner:
+          $ref: "#/components/schemas/ScannerName"
+        category:
+          type: string
+          enum: [vulnerability, secret, code, misconfiguration]
+        severity:
+          $ref: "#/components/schemas/Severity"
+        rule_id:
+          type: string
+        title:
+          type: string
+        component:
+          type: string
+        version:
+          type: string
+        fixed_version:
+          type: string
+        location:
+          type: string
+        reference:
+          type: string
   responses:
     NotFound:
       description: Ressource introuvable (`NOT_FOUND`)
