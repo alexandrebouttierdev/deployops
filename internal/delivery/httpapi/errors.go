@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -18,6 +20,9 @@ const (
 	CodeForbidden        = "FORBIDDEN"
 	CodeUnavailable      = "SERVICE_UNAVAILABLE"
 	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+	CodeRateLimited      = "RATE_LIMITED"
+	CodeUnsupportedMedia = "UNSUPPORTED_MEDIA_TYPE"
+	CodePayloadTooLarge  = "PAYLOAD_TOO_LARGE"
 	CodeInternal         = "INTERNAL_ERROR"
 )
 
@@ -49,6 +54,7 @@ var kindToHTTP = map[apperror.Kind]struct {
 	apperror.KindUnauthorized: {http.StatusUnauthorized, CodeUnauthorized},
 	apperror.KindForbidden:    {http.StatusForbidden, CodeForbidden},
 	apperror.KindUnavailable:  {http.StatusServiceUnavailable, CodeUnavailable},
+	apperror.KindRateLimited:  {http.StatusTooManyRequests, CodeRateLimited},
 }
 
 // writeError translates err into the normalized error response. Errors that
@@ -73,6 +79,10 @@ func writeError(c *gin.Context, logger *slog.Logger, err error) {
 		logger.ErrorContext(ctx, "request failed", "error", err)
 	} else {
 		logger.DebugContext(ctx, "request rejected", "error", err)
+	}
+
+	if appErr.Kind == apperror.KindRateLimited && appErr.RetryAfter > 0 {
+		c.Header("Retry-After", strconv.Itoa(int(math.Ceil(appErr.RetryAfter.Seconds()))))
 	}
 
 	details := make([]errorDetail, 0, len(appErr.Details))

@@ -15,6 +15,7 @@ WEB_DIR     := web
 
 GOOSE_VERSION := v3.30.2
 SQLC_IMAGE    := sqlc/sqlc:1.31.1
+REDOCLY_VERSION := 2.78.0
 # goose limité au pilote PostgreSQL.
 GOOSE_TAGS := no_clickhouse,no_libsql,no_mssql,no_mysql,no_sqlite3,no_vertica,no_ydb
 GOOSE      := $(GO) run -tags $(GOOSE_TAGS) github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir migrations
@@ -25,6 +26,15 @@ GO_BUILD_FLAGS := -trimpath -ldflags "-s -w"
 .PHONY: help
 help: ## Affiche cette aide
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+## ---------------------------------------------------------------- Environnement
+
+.PHONY: env
+env: ## Crée .env depuis .env.example avec une clé de chiffrement générée
+	@test ! -e .env || { echo ".env existe déjà : rien n'est modifié" >&2; exit 1; }
+	@key="$$($(GO) run ./cmd/api generate-encryption-key)" && \
+		sed "s|^DEPLOYOPS_ENCRYPTION_KEY=.*|DEPLOYOPS_ENCRYPTION_KEY=$$key|" .env.example > .env && \
+		chmod 600 .env && echo ".env créé (clé de chiffrement générée, permissions 600)"
 
 ## ---------------------------------------------------------------- Services
 
@@ -97,6 +107,11 @@ run-api: ## Lance l'API en local
 run-worker: ## Lance le Worker en local
 	$(GO) run ./cmd/worker
 
+.PHONY: create-admin
+create-admin: require-db ## Crée l'administrateur initial : make create-admin email=admin@example.com
+	@test -n "$(email)" || { echo "usage : make create-admin email=admin@example.com" >&2; exit 1; }
+	$(GO) run ./cmd/api create-admin --email "$(email)"
+
 ## ---------------------------------------------------------------- Frontend
 
 .PHONY: web-install web-dev web-lint web-typecheck web-test web-build
@@ -118,10 +133,16 @@ web-test: ## Tests Vitest
 web-build: ## Build de production du frontend
 	cd $(WEB_DIR) && $(PNPM) build
 
+## ---------------------------------------------------------------- Contrat API
+
+.PHONY: openapi-lint
+openapi-lint: ## Valide api/openapi.yaml (Redocly, règles recommandées)
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint --format=stylish api/openapi.yaml
+
 ## ---------------------------------------------------------------- Global
 
 .PHONY: check clean
-check: fmt-check vet test sqlc-check build web-lint web-typecheck web-test web-build ## Vérifications exécutées par la CI (hors intégration)
+check: fmt-check vet test sqlc-check build openapi-lint web-lint web-typecheck web-test web-build ## Vérifications exécutées par la CI (hors intégration)
 
 clean: ## Supprime les artefacts de build
 	rm -rf $(BIN_DIR) $(WEB_DIR)/dist

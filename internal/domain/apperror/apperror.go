@@ -4,7 +4,10 @@
 // The wrapped cause is for logs only and must never be exposed.
 package apperror
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Kind classifies an error independently of any transport.
 type Kind string
@@ -16,6 +19,7 @@ const (
 	KindUnauthorized Kind = "unauthorized"
 	KindForbidden    Kind = "forbidden"
 	KindUnavailable  Kind = "unavailable"
+	KindRateLimited  Kind = "rate_limited"
 )
 
 // Detail describes one precise problem, typically an invalid input field.
@@ -29,7 +33,9 @@ type Error struct {
 	Kind    Kind
 	Message string
 	Details []Detail
-	cause   error
+	// RetryAfter tells the client when to retry, for KindRateLimited.
+	RetryAfter time.Duration
+	cause      error
 }
 
 // New returns an error of the given kind with a client-safe message.
@@ -41,6 +47,11 @@ func New(kind Kind, message string, details ...Detail) *Error {
 // errors.Is/As, without exposing it in Message.
 func Wrap(kind Kind, message string, cause error) *Error {
 	return &Error{Kind: kind, Message: message, cause: cause}
+}
+
+// RateLimited returns a KindRateLimited error advising to retry after d.
+func RateLimited(message string, d time.Duration) *Error {
+	return &Error{Kind: KindRateLimited, Message: message, RetryAfter: d}
 }
 
 func (e *Error) Error() string {

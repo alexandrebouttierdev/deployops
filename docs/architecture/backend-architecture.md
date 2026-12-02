@@ -14,18 +14,38 @@ cmd/
 internal/
   config/                Configuration centralisée, validée au démarrage
   logging/               Logger slog JSON + identifiant de corrélation
-  domain/                Entités, règles métier, erreurs métier (stdlib uniquement)
+  domain/                Entités, règles métier, erreurs métier (stdlib + google/uuid)
     apperror/            Vocabulaire d'erreurs partagé (Kind + message public)
+    user/                Comptes, rôles, règles sur emails et mots de passe
+    session/             Sessions, jeton opaque et politique d'expiration
+    authz/               Politique d'autorisation rôle → action
+    git/                 Fournisseurs Git, connexions, dépôts, pagination
+    application/         Applications et environnements logiques
+    envvar/              Variables d'environnement
+    webhook/             Signatures et lecture des livraisons de webhooks
+    secret/              Valeurs chiffrées (rotation)
   usecase/               Cas d'usage ; définissent les interfaces dont ils ont besoin
     health/              Disponibilité des dépendances
+    auth/                Connexion, authentification, déconnexion, purge, administrateur initial
+    gitconn/             Connexions Git, dépôts, branches
+    apps/                Applications et environnements
+    envvars/             Variables et secrets
+    webhooks/            Réception, déduplication, mise en file
+    rotation/            Rechiffrement après rotation de clé
   delivery/
     httpapi/             Gin : routeur, middlewares, DTO, traduction des erreurs
     probe/               Handlers /health et /ready (net/http), réutilisés par l'API et le Worker
+    tasks/               Handlers Asynq et tâches périodiques du Worker
   repository/
     postgres/            Pool pgx, adaptateurs de persistance
       sqlcgen/           Code généré par sqlc (jamais importé hors de repository/)
+  wiring/                Assemblage des use cases partagés par l'API et le Worker
   infrastructure/
-    queue/               Client Redis, serveur Asynq
+    queue/               Client Redis, serveur, planificateur et client Asynq
+    password/            Hash Argon2id (format PHC)
+    encryption/          Keyring AES-256-GCM (ADR-005)
+    gitprovider/         Clients REST GitHub et GitLab
+    ratelimit/           Seaux à jetons en mémoire par clé
 migrations/              Migrations SQL goose versionnées
 queries/                 Requêtes SQL source de sqlc
 api/openapi.yaml         Contrat HTTP
@@ -39,7 +59,7 @@ modules respectifs.
 
 | Couche | Peut importer | Ne doit jamais importer |
 |---|---|---|
-| `domain/...` | bibliothèque standard | Gin, pgx, Redis, Docker, `usecase`, `delivery` |
+| `domain/...` | bibliothèque standard, `google/uuid` | Gin, pgx, Redis, Docker, `usecase`, `delivery` |
 | `usecase/...` | `domain` | Gin, pgx, `sqlcgen`, clients techniques |
 | `delivery/httpapi` | `usecase`, `domain` (erreurs, types) | `repository`, `sqlcgen` |
 | `repository/postgres` | `domain`, pgx, `sqlcgen` | Gin, `delivery` |
@@ -82,6 +102,21 @@ Handler → traduction en {"error":{"code","message","details"}} + statut HTTP
   contexte qui le porte (`logger.InfoContext(ctx, …)`).
 - Les valeurs sensibles de configuration utilisent le type `config.Secret`, qui
   se masque dans `String()`, `slog.LogValuer` et JSON.
+
+## Authentification et autorisations
+
+Voir [ADR-004](../decisions/ADR-004-authentication.md).
+
+- Les routes `/api/v1` passent par `apiGuard` : contrôle CSRF
+  (`http.CrossOriginProtection`), `application/json` obligatoire pour les
+  requêtes non sûres avec corps, corps limité à 1 MiB, `Cache-Control:
+  no-store`.
+- `requireSession` résout le cookie de session via `auth.Service.Authenticate`
+  et place l'`auth.Identity` dans le contexte Gin. Il n'assure que
+  l'authentification : chaque use case appelle `authz.Require(principal,
+  action)`.
+- Les erreurs `KindRateLimited` deviennent `429 RATE_LIMITED` avec
+  `Retry-After`.
 
 ## Santé
 

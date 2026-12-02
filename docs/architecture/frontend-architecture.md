@@ -63,8 +63,22 @@ Règle : une page ne fait pas d'appel `fetch` directement ; elle passe par
   `{"error":{"code","message","details"}}`. Une réponse illisible ou une erreur
   réseau produit une `ApiError` avec un code dédié (`NETWORK_ERROR`,
   `INVALID_RESPONSE`).
-- TanStack Query ne relance pas les erreurs 4xx ; une 401 redirigera vers la
-  page de connexion lorsque l'authentification sera implémentée.
+- TanStack Query ne relance pas les erreurs 4xx.
+
+## Session (ADR-004)
+
+- `features/auth/session.ts` : la requête `["auth","me"]` (`GET /auth/me`)
+  porte l'utilisateur courant ; `null` signifie « pas de session ».
+- `RequireAuth` enveloppe toutes les routes sauf `/login` : état de chargement,
+  écran de nouvelle tentative si l'API est injoignable, sinon redirection vers
+  `/login?next=<page>`. Après une déconnexion volontaire, `next` est omis.
+- Toute requête ou mutation renvoyant `401 UNAUTHORIZED` (session expirée ou
+  révoquée) vide le cache via `setSignedOut` (`QueryCache`/`MutationCache`) ;
+  le garde redirige alors. La mutation de connexion est exclue (`meta.signIn`).
+- `next` est filtré par `safeNextPath` (chemin relatif uniquement) pour
+  empêcher toute redirection ouverte.
+- `can(user, permission)` adapte l'interface aux permissions renvoyées par
+  l'API ; il ne remplace jamais le contrôle du backend.
 
 ## Variables d'environnement
 

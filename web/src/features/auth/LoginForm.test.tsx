@@ -1,6 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
-import { jsonResponse, renderRoute } from "@/test/render";
+import { adminUser, callsTo, errorResponse, jsonResponse, mockApi, renderRoute } from "@/test/render";
 import { loginSchema } from "./schemas";
+
+const signedOut = { "GET /api/v1/auth/me": () => errorResponse(401, "UNAUTHORIZED", "Authentification requise.") };
 
 describe("loginSchema", () => {
   it("trims the email and accepts valid credentials", () => {
@@ -21,63 +23,90 @@ describe("loginSchema", () => {
   });
 });
 
+async function fillAndSubmit(user: ReturnType<typeof renderRoute>["user"], password = "correct horse battery") {
+  await user.type(await screen.findByLabelText("Adresse e-mail"), "admin@example.com");
+  await user.type(screen.getByLabelText("Mot de passe"), password);
+  await user.click(screen.getByRole("button", { name: "Se connecter" }));
+}
+
 describe("LoginForm", () => {
-  it("shows validation errors without calling the API", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
+  it("shows validation errors without calling the login API", async () => {
+    const fetchMock = mockApi(signedOut);
     const { user } = renderRoute("/login");
 
-    await user.click(screen.getByRole("button", { name: "Se connecter" }));
+    await user.click(await screen.findByRole("button", { name: "Se connecter" }));
 
     expect(await screen.findByText("Saisissez votre adresse e-mail.")).toBeInTheDocument();
     expect(screen.getByText("Saisissez votre mot de passe.")).toBeInTheDocument();
     expect(screen.getByLabelText("Adresse e-mail")).toHaveAttribute("aria-invalid", "true");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callsTo(fetchMock, "POST", "/api/v1/auth/login")).toHaveLength(0);
   });
 
-  it("explains rejected credentials", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() =>
-        Promise.resolve(jsonResponse(401, { error: { code: "UNAUTHORIZED", message: "Non authentifié.", details: [] } })),
-      ),
-    );
-    const { user } = renderRoute("/login");
+  it("explains rejected credentials and stays on the page", async () => {
+    mockApi({
+      ...signedOut,
+      "POST /api/v1/auth/login": () => errorResponse(401, "UNAUTHORIZED", "Adresse e-mail ou mot de passe incorrect."),
+    });
+    const { user, router } = renderRoute("/login");
 
-    await user.type(screen.getByLabelText("Adresse e-mail"), "admin@example.com");
-    await user.type(screen.getByLabelText("Mot de passe"), "wrong");
-    await user.click(screen.getByRole("button", { name: "Se connecter" }));
+    await fillAndSubmit(user, "wrong");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Adresse e-mail ou mot de passe incorrect.");
+    expect(router.state.location.pathname).toBe("/login");
+  });
+
+  it("explains throttling", async () => {
+    mockApi({ ...signedOut, "POST /api/v1/auth/login": () => errorResponse(429, "RATE_LIMITED", "Trop de tentatives.") });
+    const { user } = renderRoute("/login");
+
+    await fillAndSubmit(user);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Patientez quelques instants");
   });
 
   it("explains an unreachable server", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    mockApi({ ...signedOut, "POST /api/v1/auth/login": () => Promise.reject(new TypeError("Failed to fetch")) });
     const { user } = renderRoute("/login");
 
-    await user.type(screen.getByLabelText("Adresse e-mail"), "admin@example.com");
-    await user.type(screen.getByLabelText("Mot de passe"), "secret");
-    await user.click(screen.getByRole("button", { name: "Se connecter" }));
+    await fillAndSubmit(user);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Le serveur DeployOps ne répond pas.");
   });
 
-  it("posts the credentials and opens the dashboard on success", async () => {
-    const fetchMock = vi.fn((url: string) =>
-      Promise.resolve(url.endsWith("/auth/login") ? new Response(null, { status: 204 }) : jsonResponse(200, { status: "ready", checks: [] })),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+  it("posts the credentials as JSON and opens the dashboard with the user", async () => {
+    const fetchMock = mockApi({ ...signedOut, "POST /api/v1/auth/login": () => jsonResponse(200, adminUser) });
     const { user, router } = renderRoute("/login");
 
-    await user.type(screen.getByLabelText("Adresse e-mail"), "admin@example.com");
-    await user.type(screen.getByLabelText("Mot de passe"), "secret");
-    await user.click(screen.getByRole("button", { name: "Se connecter" }));
+    await fillAndSubmit(user);
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/");
     });
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/api/v1/auth/login");
-    expect(JSON.parse(init.body as string)).toEqual({ email: "admin@example.com", password: "secret" });
+    expect(await screen.findByText("admin@example.com")).toBeInTheDocument();
+
+    const [init] = callsTo(fetchMock, "POST", "/api/v1/auth/login");
+    expect(init?.credentials).toBe("include");
+    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(init?.body as string)).toEqual({ email: "admin@example.com", password: "correct horse battery" });
+  });
+
+  it("returns to the requested page after sign-in", async () => {
+    mockApi({ ...signedOut, "POST /api/v1/auth/login": () => jsonResponse(200, adminUser) });
+    const { user, router } = renderRoute("/login?next=%2Fsettings");
+
+    await fillAndSubmit(user);
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/settings");
+    });
+  });
+
+  it("leaves the sign-in page when a session already exists", async () => {
+    mockApi();
+    const { router } = renderRoute("/login?next=%2Fapplications");
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/applications");
+    });
   });
 });

@@ -7,10 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { login } from "./api";
 import { loginErrorMessage } from "./errors";
-import { loginSchema, type LoginInput } from "./schemas";
+import { loginSchema, type CurrentUser, type LoginInput } from "./schemas";
 
 interface LoginFormProps {
-  onSuccess: () => void;
+  onSuccess: (user: CurrentUser) => void;
 }
 
 export function LoginForm({ onSuccess }: LoginFormProps) {
@@ -21,7 +21,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
     formState: { errors },
   } = useForm<LoginInput>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
 
-  const mutation = useMutation({ mutationFn: login, onSuccess });
+  const mutation = useMutation({ mutationFn: login, onSuccess, meta: { signIn: true } });
 
   return (
     <form noValidate onSubmit={(event) => {

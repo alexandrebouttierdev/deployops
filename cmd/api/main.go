@@ -9,19 +9,62 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"deployops/internal/config"
 	"deployops/internal/delivery/httpapi"
 	"deployops/internal/delivery/probe"
+	"deployops/internal/domain/session"
 	"deployops/internal/httpserver"
+	"deployops/internal/infrastructure/encryption"
+	"deployops/internal/infrastructure/password"
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/infrastructure/ratelimit"
 	"deployops/internal/logging"
 	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
+	"deployops/internal/wiring"
 )
 
+// Sign-in throttling (ADR-004).
+const (
+	loginIPBurst    = 10
+	loginIPEvery    = 6 * time.Second
+	loginEmailBurst = 5
+	loginEmailEvery = 12 * time.Second
+	// Webhook deliveries per client IP: bursts of pushes, then 1 per second.
+	webhookBurst = 60
+	webhookEvery = time.Second
+)
+
+const usage = `Usage:
+  deployops-api                          start the API server
+  deployops-api create-admin --email E   create the initial administrator
+                                         (password read from standard input)
+  deployops-api generate-encryption-key  print a new random encryption key
+  deployops-api reencrypt                re-encrypt secrets with the current key
+`
+
 func main() {
-	if err := run(); err != nil {
+	var err error
+	switch {
+	case len(os.Args) > 1 && os.Args[1] == "create-admin":
+		err = runCreateAdmin(os.Args[2:], os.Stdin, os.Stderr)
+	case len(os.Args) == 2 && os.Args[1] == "reencrypt":
+		err = runReencrypt(os.Stdout)
+	case len(os.Args) == 2 && os.Args[1] == "generate-encryption-key":
+		var key string
+		if key, err = encryption.GenerateKey(nil); err == nil {
+			fmt.Println(key)
+		}
+	case len(os.Args) > 1:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	default:
+		err = run()
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "deployops-api:", err)
 		os.Exit(1)
 	}
@@ -65,10 +108,52 @@ func run() error {
 		queue.Checker{Client: rdb},
 	)
 
+	authSvc := auth.NewService(
+		postgres.NewUsers(pool),
+		postgres.NewSessions(pool),
+		password.NewHasher(password.DefaultParams, cfg.Auth.HashConcurrency),
+		logger.With("component", "auth"),
+		auth.Options{
+			Policy:       session.Policy{TTL: cfg.Auth.SessionTTL, IdleTimeout: cfg.Auth.SessionIdleTimeout},
+			IPLimiter:    ratelimit.New(loginIPBurst, loginIPEvery),
+			EmailLimiter: ratelimit.New(loginEmailBurst, loginEmailEvery),
+		},
+	)
+
+	if err := authSvc.Warm(ctx); err != nil {
+		return fmt.Errorf("prepare authentication: %w", err)
+	}
+
+	keys, err := wiring.Keyring(cfg)
+	if err != nil {
+		return err
+	}
+	logger.Info("encryption keyring ready", "current_key_id", keys.CurrentKeyID(), "previous_keys", len(cfg.Encryption.PreviousKeys))
+
+	origins := cfg.API.TrustedOrigins
+	if o := cfg.PublicOrigin(); o != "" {
+		origins = append(origins, o)
+	}
+	gitConnections := wiring.GitConnections(cfg, pool, keys, logger)
+	tasks := queue.NewClient(rdb)
+	defer func() {
+		if err := tasks.Close(); err != nil {
+			logger.Warn("close task client", "error", err)
+		}
+	}()
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,
 		Probe:          probe.NewHandler(healthSvc, logger),
+		Auth:           authSvc,
+		Cookie:         httpapi.CookieConfig{Secure: cfg.Auth.CookieSecure},
+		GitConnections: gitConnections,
+		Applications:   wiring.Applications(pool, gitConnections, logger),
+		EnvVars:        wiring.EnvVars(pool, keys, logger),
+		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),
+		WebhookLimiter: ratelimit.New(webhookBurst, webhookEvery),
+		PublicURL:      cfg.PublicURL,
 		TrustedProxies: cfg.API.TrustedProxies,
+		TrustedOrigins: origins,
 	})
 	if err != nil {
 		return err

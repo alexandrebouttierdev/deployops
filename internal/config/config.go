@@ -9,11 +9,13 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"deployops/internal/infrastructure/encryption"
 	"deployops/internal/logging"
 )
 
@@ -28,6 +30,47 @@ type Config struct {
 	Database DatabaseConfig
 	Redis    RedisConfig
 	Worker   WorkerConfig
+	Auth     AuthConfig
+	// Encryption holds the keys protecting secrets at rest (ADR-005).
+	Encryption EncryptionConfig
+	Git        GitConfig
+	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
+	// empty when unknown. It is trusted as a browser origin.
+	PublicURL string
+}
+
+type GitConfig struct {
+	// AllowInsecureHTTP accepts http:// provider API URLs (tests, labs).
+	AllowInsecureHTTP bool
+}
+
+type EncryptionConfig struct {
+	// Key is the current 32-byte master key.
+	Key []byte
+	// PreviousKeys are accepted for decryption only, during a rotation.
+	PreviousKeys [][]byte
+}
+
+// String, GoString and MarshalJSON never reveal keys.
+func (e EncryptionConfig) String() string               { return redacted }
+func (e EncryptionConfig) GoString() string             { return redacted }
+func (e EncryptionConfig) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
+
+// LogValue never reveals keys.
+func (e EncryptionConfig) LogValue() slog.Value {
+	return slog.GroupValue(slog.Bool("key_set", len(e.Key) > 0), slog.Int("previous_keys", len(e.PreviousKeys)))
+}
+
+type AuthConfig struct {
+	// SessionTTL is the absolute lifetime of a session.
+	SessionTTL time.Duration
+	// SessionIdleTimeout ends a session unused for this long.
+	SessionIdleTimeout time.Duration
+	// CookieSecure sets the Secure attribute and the __Host- name prefix.
+	// Only disable it for local HTTP development.
+	CookieSecure bool
+	// HashConcurrency bounds simultaneous Argon2id computations (64 MiB each).
+	HashConcurrency int
 }
 
 type LogConfig struct {
@@ -45,6 +88,9 @@ type APIConfig struct {
 	// TrustedProxies lists the IPs or CIDRs allowed to set X-Forwarded-For.
 	// Empty means no proxy is trusted and the TCP peer address is used.
 	TrustedProxies []string
+	// TrustedOrigins lists extra browser origins allowed to send state
+	// changing requests (CSRF protection, ADR-004).
+	TrustedOrigins []string
 }
 
 type DatabaseConfig struct {
@@ -95,6 +141,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.API.IdleTimeout = l.duration("API_IDLE_TIMEOUT", 120*time.Second)
 	cfg.API.ShutdownTimeout = l.duration("API_SHUTDOWN_TIMEOUT", 15*time.Second)
 	cfg.API.TrustedProxies = l.prefixes("API_TRUSTED_PROXIES")
+	cfg.API.TrustedOrigins = l.origins("API_TRUSTED_ORIGINS")
+	cfg.PublicURL = l.publicURL("PUBLIC_URL")
 
 	cfg.Health.CheckTimeout = l.duration("HEALTH_CHECK_TIMEOUT", 2*time.Second)
 
@@ -110,6 +158,20 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Worker.ShutdownTimeout = l.duration("WORKER_SHUTDOWN_TIMEOUT", 30*time.Second)
 	cfg.Worker.HealthAddr = l.addr("WORKER_HEALTH_ADDR", "127.0.0.1:8081")
 
+	cfg.Auth.SessionTTL = l.duration("SESSION_TTL", 7*24*time.Hour)
+	cfg.Auth.SessionIdleTimeout = l.duration("SESSION_IDLE_TIMEOUT", 12*time.Hour)
+	cfg.Auth.CookieSecure = l.bool("SESSION_COOKIE_SECURE", true)
+	cfg.Auth.HashConcurrency = l.int("AUTH_HASH_CONCURRENCY", 2, 1, 64)
+	cfg.Encryption = l.encryption()
+	cfg.Git.AllowInsecureHTTP = l.bool("GIT_ALLOW_INSECURE_HTTP", false)
+
+	if cfg.Auth.SessionIdleTimeout > cfg.Auth.SessionTTL {
+		l.fail("SESSION_IDLE_TIMEOUT", "must not exceed %sSESSION_TTL (%s)", Prefix, cfg.Auth.SessionTTL)
+	}
+	if cfg.Auth.SessionTTL < time.Minute || cfg.Auth.SessionIdleTimeout < time.Minute {
+		l.fail("SESSION_TTL", "session durations must be at least 1m")
+	}
+
 	if err := errors.Join(l.errs...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration: %w", err)
 	}
@@ -123,6 +185,13 @@ func (c Config) LogValue() slog.Value {
 		slog.String("log_format", string(c.Log.Format)),
 		slog.String("api_addr", c.API.Addr),
 		slog.Any("api_trusted_proxies", c.API.TrustedProxies),
+		slog.Any("api_trusted_origins", c.API.TrustedOrigins),
+		slog.String("public_url", c.PublicURL),
+		slog.String("session_ttl", c.Auth.SessionTTL.String()),
+		slog.String("session_idle_timeout", c.Auth.SessionIdleTimeout.String()),
+		slog.Bool("session_cookie_secure", c.Auth.CookieSecure),
+		slog.Any("encryption", c.Encryption),
+		slog.Bool("git_allow_insecure_http", c.Git.AllowInsecureHTTP),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),
 		slog.String("redis_addr", c.Redis.Addr),
@@ -237,6 +306,102 @@ func (l *loader) prefixes(name string) []string {
 		out = append(out, item)
 	}
 	return out
+}
+
+// encryption reads ENCRYPTION_KEY (required) and ENCRYPTION_PREVIOUS_KEYS
+// (comma separated), both base64, both accepting the _FILE variant.
+func (l *loader) encryption() EncryptionConfig {
+	var e EncryptionConfig
+	raw := l.secret("ENCRYPTION_KEY", true)
+	if raw != "" {
+		k, err := encryption.ParseKey(raw.Reveal())
+		if err != nil {
+			l.fail("ENCRYPTION_KEY", "%v (generate one with: deployops-api generate-encryption-key)", err)
+		}
+		e.Key = k
+	}
+	prev := l.secret("ENCRYPTION_PREVIOUS_KEYS", false)
+	for i, item := range strings.Split(prev.Reveal(), ",") {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		k, err := encryption.ParseKey(item)
+		if err != nil {
+			l.fail("ENCRYPTION_PREVIOUS_KEYS", "key %d: %v", i+1, err)
+			continue
+		}
+		e.PreviousKeys = append(e.PreviousKeys, k)
+	}
+	return e
+}
+
+func (l *loader) bool(name string, def bool) bool {
+	v, ok := l.raw(name)
+	if !ok {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		l.fail(name, "must be true or false, got %q", v)
+		return def
+	}
+	return b
+}
+
+// origin validates a browser origin: scheme http(s), host, optional port,
+// nothing else. It returns the canonical form scheme://host[:port].
+func origin(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", false
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host), true
+}
+
+func (l *loader) origins(name string) []string {
+	v, ok := l.raw(name)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for item := range strings.SplitSeq(v, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		o, ok := origin(item)
+		if !ok {
+			l.fail(name, "%q is not an origin such as https://deploy.example.com", item)
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// publicURL accepts an absolute http(s) URL, possibly with a path prefix,
+// and returns it without trailing slash.
+func (l *loader) publicURL(name string) string {
+	v, ok := l.raw(name)
+	if !ok {
+		return ""
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		l.fail(name, "must be an absolute http(s) URL such as https://deploy.example.com, got %q", v)
+		return ""
+	}
+	return strings.TrimRight(u.String(), "/")
+}
+
+// PublicOrigin returns the origin of PublicURL, or "" when it is unset.
+func (c Config) PublicOrigin() string {
+	u, err := url.Parse(c.PublicURL)
+	if c.PublicURL == "" || err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
 
 func (l *loader) logLevel(name string, def slog.Level) slog.Level {

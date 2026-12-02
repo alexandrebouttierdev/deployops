@@ -1,20 +1,39 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.1.0
+  version: 0.6.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
     hors versionnement.
+
+    **Authentification** (ADR-004) : `POST /api/v1/auth/login` ouvre une
+    session et dépose un cookie `HttpOnly` (`__Host-deployops_session` en
+    HTTPS, `deployops_session` en développement HTTP). Les autres routes
+    `/api/v1` exigent ce cookie, sauf mention contraire.
+
+    **CSRF** : toute requête `POST`, `PUT`, `PATCH` ou `DELETE` émise par un
+    navigateur depuis une autre origine est refusée (`403 FORBIDDEN`). Les
+    corps de requête doivent être en `application/json`.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
   - url: http://127.0.0.1:8080
     description: Développement local
+security:
+  - sessionCookie: []
 tags:
   - name: probes
     description: Sondes de santé
+  - name: auth
+    description: Connexion, session et utilisateur courant
+  - name: git
+    description: Connexions GitHub et GitLab, dépôts et branches (ADR-006)
+  - name: applications
+    description: Applications et environnements logiques (ADR-007)
+  - name: webhooks
+    description: Webhooks GitHub et GitLab (ADR-006)
 paths:
   /health:
     get:
@@ -61,7 +80,806 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Readiness"
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Ouvre une session
+      description: |
+        Vérifie les identifiants et dépose le cookie de session. Un email
+        inconnu et un mot de passe faux produisent la même réponse `401`.
+        Limité par adresse IP et par email (`429` avec `Retry-After`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Session ouverte
+          headers:
+            Set-Cookie:
+              description: Cookie de session `HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS.
+              schema:
+                type: string
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUser"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Ferme la session courante
+      description: |
+        Révoque la session portée par le cookie et efface celui-ci. Idempotent :
+        renvoie `204` même sans session valide.
+      security:
+        - sessionCookie: []
+        - {}
+      responses:
+        "204":
+          description: Session fermée, cookie effacé
+          headers:
+            Set-Cookie:
+              description: Efface le cookie de session (`Max-Age=0`).
+              schema:
+                type: string
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: Utilisateur courant
+      description: |
+        Renvoie l'utilisateur de la session, ses permissions et l'expiration
+        de la session. Un cookie refusé est effacé.
+      responses:
+        "200":
+          description: Session valide
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUser"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/git-connections:
+    get:
+      tags: [git]
+      operationId: listGitConnections
+      summary: Liste les connexions Git
+      description: Permission `git_connections:read`. Les tokens ne sont jamais renvoyés.
+      responses:
+        "200":
+          description: Connexions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GitConnection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [git]
+      operationId: createGitConnection
+      summary: Connecte un compte GitHub ou GitLab
+      description: |
+        Permission `git_connections:manage`. Le token est vérifié auprès du
+        fournisseur, puis chiffré au repos (ADR-005). Il n'est plus jamais
+        affiché.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGitConnectionRequest"
+      responses:
+        "201":
+          description: Connexion créée
+          headers:
+            Location:
+              description: URL de la connexion.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [git]
+      operationId: getGitConnection
+      summary: Détail d'une connexion
+      responses:
+        "200":
+          description: Connexion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [git]
+      operationId: renameGitConnection
+      summary: Renomme une connexion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        "200":
+          description: Connexion renommée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [git]
+      operationId: deleteGitConnection
+      summary: Supprime une connexion inutilisée
+      responses:
+        "204":
+          description: Connexion supprimée
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/git-connections/{id}/token:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    put:
+      tags: [git]
+      operationId: replaceGitConnectionToken
+      summary: Renouvelle le token
+      description: Le nouveau token doit appartenir au même compte.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  format: password
+                  maxLength: 1024
+      responses:
+        "200":
+          description: Token remplacé, connexion active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}/verify:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [git]
+      operationId: verifyGitConnection
+      summary: Revérifie la connexion auprès du fournisseur
+      responses:
+        "200":
+          description: Résultat enregistré (`status` et `last_error`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitConnection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}/repositories:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/Page"
+      - $ref: "#/components/parameters/PerPage"
+    get:
+      tags: [git]
+      operationId: listGitRepositories
+      summary: Dépôts accessibles, lus en direct chez le fournisseur
+      responses:
+        "200":
+          description: Une page de dépôts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GitRepository"
+                  next_page:
+                    $ref: "#/components/schemas/NextPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/git-connections/{id}/repositories/{repo}/branches:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - name: repo
+        in: path
+        required: true
+        description: Identifiant du dépôt chez le fournisseur (`external_id`).
+        schema:
+          type: string
+          pattern: "^[1-9][0-9]{0,19}$"
+      - $ref: "#/components/parameters/Page"
+      - $ref: "#/components/parameters/PerPage"
+    get:
+      tags: [git]
+      operationId: listGitBranches
+      summary: Branches d'un dépôt
+      responses:
+        "200":
+          description: Une page de branches
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GitBranch"
+                  next_page:
+                    $ref: "#/components/schemas/NextPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/applications:
+    get:
+      tags: [applications]
+      operationId: listApplications
+      summary: Liste paginée des applications
+      description: Permission `applications:read`. Triée par nom.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: search
+          in: query
+          description: Sous-chaîne du nom ou du slug, sans tenir compte de la casse.
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: Une page d'applications
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, per_page, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Application"
+                  page:
+                    type: integer
+                  per_page:
+                    type: integer
+                  total:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [applications]
+      operationId: createApplication
+      summary: Crée une application
+      description: |
+        Permission `applications:write`. Le dépôt et chaque branche sont
+        vérifiés auprès du fournisseur. Sans environnement, `production` est
+        créé sur la branche par défaut du dépôt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApplicationRequest"
+      responses:
+        "201":
+          description: Application créée
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/applications/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [applications]
+      operationId: getApplication
+      summary: Détail d'une application
+      responses:
+        "200":
+          description: Application
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [applications]
+      operationId: updateApplication
+      summary: Modifie une application
+      description: Seuls les champs présents changent. Le slug et le dépôt sont immuables.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateApplicationRequest"
+      responses:
+        "200":
+          description: Application modifiée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [applications]
+      operationId: deleteApplication
+      summary: Supprime une application, ses environnements et ses variables
+      responses:
+        "204":
+          description: Application supprimée
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/environments/{environment}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+    put:
+      tags: [applications]
+      operationId: putApplicationEnvironment
+      summary: Crée ou modifie un environnement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [branch]
+              properties:
+                branch:
+                  type: string
+                  maxLength: 255
+                auto_deploy:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Application avec l'environnement à jour
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Application"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags: [applications]
+      operationId: deleteApplicationEnvironment
+      summary: Supprime un environnement (pas le dernier)
+      responses:
+        "204":
+          description: Environnement supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/applications/{id}/environments/{environment}/variables:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+    get:
+      tags: [applications]
+      operationId: listEnvironmentVariables
+      summary: Variables d'un environnement
+      description: |
+        Permission `applications:read`. La valeur d'une variable secrète
+        n'est jamais renvoyée (`value: null`).
+      responses:
+        "200":
+          description: Variables triées par nom
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EnvironmentVariable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/environments/{environment}/variables/{key}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    put:
+      tags: [applications]
+      operationId: setEnvironmentVariable
+      summary: Crée ou remplace une variable
+      description: |
+        Permission `applications:write`. Une variable secrète est chiffrée au
+        repos (ADR-005) et ne peut plus être lue par l'API. Le préfixe
+        `DEPLOYOPS_` est réservé.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties:
+                value:
+                  type: string
+                  maxLength: 32768
+                is_secret:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Variable enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvironmentVariable"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [applications]
+      operationId: deleteEnvironmentVariable
+      summary: Supprime une variable
+      responses:
+        "204":
+          description: Variable supprimée
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/webhooks/{provider}/{id}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [github, gitlab]
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [webhooks]
+      operationId: receiveWebhook
+      summary: Reçoit une livraison de webhook
+      description: |
+        Appelé par GitHub ou GitLab, sans session. Authentifié par
+        `X-Hub-Signature-256` (HMAC-SHA256 du corps) ou `X-Gitlab-Token`.
+        Dédupliqué par `X-GitHub-Delivery` / `X-Gitlab-Event-UUID`. Seuls les
+        `push` sur une branche suivie en déploiement automatique sont
+        retenus ; le traitement est mis en file, jamais exécuté ici.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Livraison acquittée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outcome, reason, delivery_id]
+                properties:
+                  outcome:
+                    type: string
+                    enum: [accepted, ignored, duplicate]
+                  reason:
+                    type: string
+                  delivery_id:
+                    type: string
+                    format: uuid
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/applications/{id}/webhook:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [webhooks]
+      operationId: getApplicationWebhook
+      summary: État du webhook et dernières livraisons
+      responses:
+        "200":
+          description: Webhook (sans son secret)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookInfo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/webhook/secret:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [webhooks]
+      operationId: rotateApplicationWebhookSecret
+      summary: Génère un nouveau secret de webhook
+      description: |
+        Permission `applications:write`. Le secret est renvoyé **une seule
+        fois** ; le précédent cesse immédiatement de fonctionner.
+      responses:
+        "200":
+          description: Nouveau secret, à copier chez le fournisseur
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, provider, path, url]
+                properties:
+                  secret:
+                    type: string
+                    format: password
+                  provider:
+                    type: string
+                    enum: [github, gitlab]
+                  path:
+                    type: string
+                  url:
+                    type: [string, "null"]
+                    description: URL complète si `DEPLOYOPS_PUBLIC_URL` est définie.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
+  parameters:
+    EnvironmentName:
+      name: environment
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/EnvironmentName"
+    ResourceID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Page:
+      name: page
+      in: query
+      description: Numéro de page, à partir de 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PerPage:
+      name: per_page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 30
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-deployops_session
+      description: |
+        Jeton opaque de session. Nommé `deployops_session` lorsque
+        `DEPLOYOPS_SESSION_COOKIE_SECURE=false` (développement HTTP local).
   headers:
     RequestID:
       description: Identifiant de corrélation, repris de la requête s'il est valide ou généré.
@@ -95,6 +913,367 @@ components:
               status:
                 type: string
                 enum: [up, down]
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          examples: [admin@example.com]
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+    Role:
+      type: string
+      enum: [administrator, developer, viewer]
+    Permission:
+      type: string
+      enum:
+        - applications:read
+        - applications:write
+        - deployments:read
+        - deployments:trigger
+        - domains:write
+        - git_connections:read
+        - git_connections:manage
+        - settings:read
+        - settings:manage
+        - users:manage
+        - audit:read
+    User:
+      type: object
+      required: [id, email, role, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/Role"
+        created_at:
+          type: string
+          format: date-time
+    CurrentUser:
+      type: object
+      required: [user, permissions, session]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        permissions:
+          description: |
+            Actions autorisées pour le rôle, pour adapter l'interface. Le
+            backend vérifie chaque requête indépendamment.
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+        session:
+          type: object
+          required: [expires_at]
+          properties:
+            expires_at:
+              type: string
+              format: date-time
+              description: Expiration absolue de la session.
+    NextPage:
+      description: Page suivante, `null` sur la dernière page.
+      type: [integer, "null"]
+      minimum: 2
+    CreateGitConnectionRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, name, token]
+      properties:
+        provider:
+          type: string
+          enum: [github, gitlab]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        api_url:
+          type: string
+          format: uri
+          description: |
+            URL de l'API pour une instance auto-hébergée (HTTPS). Par défaut
+            https://api.github.com ou https://gitlab.com/api/v4.
+        token:
+          type: string
+          format: password
+          maxLength: 1024
+    GitConnection:
+      type: object
+      required: [id, provider, name, api_url, account_login, status, token_expires_at, token_expiring, last_verified_at, last_error, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          enum: [github, gitlab]
+        name:
+          type: string
+        api_url:
+          type: string
+          format: uri
+        account_login:
+          type: string
+        status:
+          type: string
+          enum: [active, invalid]
+        token_expires_at:
+          type: [string, "null"]
+          format: date-time
+        token_expiring:
+          type: boolean
+          description: Le token expire dans moins de 14 jours.
+        last_verified_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+          description: Message destiné à l'utilisateur, vide si la connexion est active.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    GitRepository:
+      type: object
+      required: [external_id, full_name, default_branch, web_url, private, updated_at]
+      properties:
+        external_id:
+          type: string
+        full_name:
+          type: string
+          examples: [acme/api]
+        default_branch:
+          type: string
+        web_url:
+          type: string
+          format: uri
+        private:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    GitBranch:
+      type: object
+      required: [name, commit_sha, protected]
+      properties:
+        name:
+          type: string
+        commit_sha:
+          type: string
+        protected:
+          type: boolean
+    EnvironmentName:
+      type: string
+      enum: [development, staging, production]
+    EnvironmentConfig:
+      type: object
+      required: [environment, branch, auto_deploy, compose_project, updated_at]
+      properties:
+        environment:
+          $ref: "#/components/schemas/EnvironmentName"
+        branch:
+          type: string
+        auto_deploy:
+          type: boolean
+        compose_project:
+          type: string
+          description: Nom du projet et du réseau Compose, `dop-<slug>-<environment>`.
+          examples: [dop-mon-api-production]
+        updated_at:
+          type: string
+          format: date-time
+    Application:
+      type: object
+      required: [id, slug, name, description, repository, build_context, dockerfile_path, container_port, health_check_path, environments, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"
+        name:
+          type: string
+        description:
+          type: string
+        repository:
+          type: object
+          required: [git_connection_id, external_id, full_name, default_branch, web_url]
+          properties:
+            git_connection_id:
+              type: string
+              format: uuid
+            external_id:
+              type: string
+            full_name:
+              type: string
+            default_branch:
+              type: string
+            web_url:
+              type: string
+        build_context:
+          type: string
+        dockerfile_path:
+          type: string
+        container_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        health_check_path:
+          type: string
+        environments:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvironmentConfig"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateApplicationRequest:
+      type: object
+      additionalProperties: false
+      required: [name, git_connection_id, repository_external_id, container_port]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          description: Dérivé du nom s'il est absent. Immuable.
+          pattern: "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"
+        description:
+          type: string
+          maxLength: 500
+        git_connection_id:
+          type: string
+          format: uuid
+        repository_external_id:
+          type: string
+        build_context:
+          type: string
+          default: "."
+        dockerfile_path:
+          type: string
+          default: Dockerfile
+        container_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        health_check_path:
+          type: string
+        environments:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [environment, branch]
+            properties:
+              environment:
+                $ref: "#/components/schemas/EnvironmentName"
+              branch:
+                type: string
+              auto_deploy:
+                type: boolean
+                default: false
+    UpdateApplicationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 500
+        build_context:
+          type: string
+        dockerfile_path:
+          type: string
+        container_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        health_check_path:
+          type: string
+    EnvironmentVariable:
+      type: object
+      required: [key, value, is_secret, updated_at]
+      properties:
+        key:
+          type: string
+        value:
+          type: [string, "null"]
+          description: Toujours `null` pour une variable secrète.
+        is_secret:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    WebhookInfo:
+      type: object
+      required: [provider, configured, secret_updated_at, path, url, deliveries]
+      properties:
+        provider:
+          type: string
+          enum: [github, gitlab]
+        configured:
+          type: boolean
+        secret_updated_at:
+          type: [string, "null"]
+          format: date-time
+        path:
+          type: string
+        url:
+          type: [string, "null"]
+        deliveries:
+          type: array
+          items:
+            type: object
+            required: [id, delivery_id, event, branch, commit_sha, status, reason, environments, received_at, processed_at]
+            properties:
+              id:
+                type: string
+                format: uuid
+              delivery_id:
+                type: string
+              event:
+                type: string
+              branch:
+                type: string
+              commit_sha:
+                type: string
+              status:
+                type: string
+                enum: [accepted, ignored]
+              reason:
+                type: string
+              environments:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EnvironmentName"
+              received_at:
+                type: string
+                format: date-time
+              processed_at:
+                type: [string, "null"]
+                format: date-time
     Error:
       description: Format d'erreur normalisé (spécification §8.3).
       type: object
@@ -114,6 +1293,9 @@ components:
                 - FORBIDDEN
                 - SERVICE_UNAVAILABLE
                 - METHOD_NOT_ALLOWED
+                - RATE_LIMITED
+                - UNSUPPORTED_MEDIA_TYPE
+                - PAYLOAD_TOO_LARGE
                 - INTERNAL_ERROR
             message:
               type: string
@@ -130,7 +1312,67 @@ components:
                     type: string
   responses:
     NotFound:
-      description: Ressource introuvable
+      description: Ressource introuvable (`NOT_FOUND`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Droits insuffisants ou requête intersite refusée (`FORBIDDEN`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Conflit avec l'état actuel (`CONFLICT`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServiceUnavailable:
+      description: Service externe indisponible (`SERVICE_UNAVAILABLE`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ValidationError:
+      description: Requête invalide (`VALIDATION_ERROR`), détails par champ
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Session absente, expirée ou révoquée, ou identifiants incorrects (`UNAUTHORIZED`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CrossOriginRejected:
+      description: Requête intersite refusée par la protection CSRF (`FORBIDDEN`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PayloadTooLarge:
+      description: Corps de requête supérieur à 1 MiB (`PAYLOAD_TOO_LARGE`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    UnsupportedMediaType:
+      description: Corps de requête qui n'est pas en `application/json` (`UNSUPPORTED_MEDIA_TYPE`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: Trop de tentatives (`RATE_LIMITED`)
+      headers:
+        Retry-After:
+          description: Délai en secondes avant une nouvelle tentative.
+          schema:
+            type: integer
+            minimum: 1
       content:
         application/json:
           schema:

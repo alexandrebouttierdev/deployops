@@ -26,6 +26,7 @@ func newTestRouter(t *testing.T, logs io.Writer) http.Handler {
 	h, err := NewRouter(Dependencies{
 		Logger: logger,
 		Probe:  probe.NewHandler(health.NewService(time.Second), logger),
+		Auth:   newStubAuth(),
 	})
 	if err != nil {
 		t.Fatal(err)

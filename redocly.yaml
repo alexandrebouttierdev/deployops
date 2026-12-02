@@ -1,0 +1,8 @@
+# Lint du contrat OpenAPI (make openapi-lint).
+extends:
+  - recommended
+rules:
+  # Le serveur de développement local est en HTTP sur la boucle locale.
+  no-server-example.com: off
+  # Les sondes /health et /ready ne renvoient aucune erreur client.
+  operation-4xx-response: off

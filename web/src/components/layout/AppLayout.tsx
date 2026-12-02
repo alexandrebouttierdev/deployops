@@ -1,5 +1,8 @@
-import { Boxes, Gauge, Settings2, type LucideIcon } from "lucide-react";
+import { Boxes, Gauge, GitBranch, Settings2, type LucideIcon } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
+import { can, type Permission } from "@/features/auth/schemas";
+import { useCurrentUser } from "@/features/auth/session";
+import { UserMenu } from "@/features/auth/UserMenu";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "./Wordmark";
 
@@ -7,16 +10,21 @@ interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
+  /** Shown only with this permission (the backend checks anyway). */
+  permission?: Permission;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Tableau de bord", icon: Gauge },
   { to: "/applications", label: "Applications", icon: Boxes },
+  { to: "/git", label: "Connexions Git", icon: GitBranch, permission: "git_connections:read" },
   { to: "/settings", label: "Paramètres", icon: Settings2 },
 ];
 
 /** Main authenticated layout: ink sidebar and paper workspace. */
 export function AppLayout() {
+  const { data: user } = useCurrentUser();
+  const items = NAV_ITEMS.filter((item) => !item.permission || can(user, item.permission));
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
       <a
@@ -32,7 +40,7 @@ export function AppLayout() {
         </div>
         <nav aria-label="Navigation principale" className="px-3 pb-3 md:flex-1 md:pt-4">
           <ul className="flex flex-wrap gap-1 md:flex-col">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+            {items.map(({ to, label, icon: Icon }) => (
               <li key={to}>
                 <NavLink
                   to={to}
@@ -54,6 +62,7 @@ export function AppLayout() {
             ))}
           </ul>
         </nav>
+        <UserMenu />
         <p className="hidden border-t border-ink-line px-5 py-4 text-xs text-ink-muted md:block">
           Version {__APP_VERSION__}
         </p>
