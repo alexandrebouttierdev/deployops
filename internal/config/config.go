@@ -35,6 +35,7 @@ type Config struct {
 	Encryption EncryptionConfig
 	Git        GitConfig
 	Deploy     DeployConfig
+	Routing    RoutingConfig
 	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
 	// empty when unknown. It is trusted as a browser origin.
 	PublicURL string
@@ -54,6 +55,35 @@ type DeployConfig struct {
 	ImageRetention   int
 	LogRetention     time.Duration
 }
+
+// RoutingConfig configures Traefik, DNS and certificates (ADR-010, ADR-011).
+type RoutingConfig struct {
+	// TraefikDir is the managed directory (host path).
+	TraefikDir string
+	// TraefikMountDir is the same directory as seen by Traefik.
+	TraefikMountDir string
+	// TraefikContainer is attached to application networks; empty
+	// disables attachment.
+	TraefikContainer string
+	// TraefikAPIURL is Traefik's private API, used to check activations.
+	TraefikAPIURL string
+	// ACMEUpstream is the DeployOps API as seen by Traefik (HTTP-01).
+	ACMEUpstream string
+	// PublicAddrs are the addresses domains must resolve to.
+	PublicAddrs []netip.Addr
+	// DNSResolver is an optional resolver address (host:port).
+	DNSResolver string
+	// ACMEDirectoryURL, ACMEEmail and ACMECAFile configure the CA.
+	ACMEDirectoryURL string
+	ACMEEmail        string
+	ACMECAFile       string
+	ACMERenewBefore  time.Duration
+	// CloudflareAPIURL is overridden in tests only.
+	CloudflareAPIURL string
+}
+
+// LetsEncryptProduction is the default ACME directory.
+const LetsEncryptProduction = "https://acme-v02.api.letsencrypt.org/directory"
 
 type GitConfig struct {
 	// AllowInsecureHTTP accepts http:// provider API URLs (tests, labs).
@@ -196,6 +226,34 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		l.fail("BUILD_TIMEOUT", "build, wait, stabilization and health timeouts must total at most 40m (deployment task limit 45m)")
 	}
 
+	r := &cfg.Routing
+	r.TraefikDir = l.string("TRAEFIK_DIR", strings.TrimSuffix(cfg.Deploy.DataDir, "/")+"/traefik")
+	r.TraefikMountDir = l.string("TRAEFIK_MOUNT_DIR", "/etc/traefik/deployops")
+	r.TraefikContainer = l.string("TRAEFIK_CONTAINER", "deployops-traefik")
+	r.TraefikAPIURL = l.httpURL("TRAEFIK_API_URL")
+	r.ACMEUpstream = l.httpURL("TRAEFIK_ACME_UPSTREAM")
+	r.PublicAddrs = append(l.ips("PUBLIC_IPV4", true), l.ips("PUBLIC_IPV6", false)...)
+	r.DNSResolver = l.string("DNS_RESOLVER", "")
+	if r.DNSResolver != "" {
+		if _, _, err := net.SplitHostPort(r.DNSResolver); err != nil {
+			l.fail("DNS_RESOLVER", "expected host:port")
+		}
+	}
+	r.ACMEDirectoryURL = l.httpURL("ACME_DIRECTORY_URL")
+	if r.ACMEDirectoryURL == "" {
+		r.ACMEDirectoryURL = LetsEncryptProduction
+	}
+	r.ACMEEmail = l.string("ACME_EMAIL", "")
+	if r.ACMEEmail != "" && (!strings.Contains(r.ACMEEmail, "@") || strings.ContainsAny(r.ACMEEmail, " \t\r\n")) {
+		l.fail("ACME_EMAIL", "invalid email address")
+	}
+	r.ACMECAFile = l.string("ACME_CA_FILE", "")
+	r.ACMERenewBefore = l.duration("ACME_RENEW_BEFORE", 30*24*time.Hour)
+	r.CloudflareAPIURL = l.httpURL("CLOUDFLARE_API_URL")
+	if r.CloudflareAPIURL == "" {
+		r.CloudflareAPIURL = "https://api.cloudflare.com/client/v4"
+	}
+
 	if cfg.Auth.SessionIdleTimeout > cfg.Auth.SessionTTL {
 		l.fail("SESSION_IDLE_TIMEOUT", "must not exceed %sSESSION_TTL (%s)", Prefix, cfg.Auth.SessionTTL)
 	}
@@ -227,6 +285,10 @@ func (c Config) LogValue() slog.Value {
 		slog.String("buildkit_builder", c.Deploy.Builder),
 		slog.String("build_timeout", c.Deploy.BuildTimeout.String()),
 		slog.Int("image_retention", c.Deploy.ImageRetention),
+		slog.String("traefik_dir", c.Routing.TraefikDir),
+		slog.String("traefik_container", c.Routing.TraefikContainer),
+		slog.String("acme_directory_url", c.Routing.ACMEDirectoryURL),
+		slog.Any("public_addrs", c.Routing.PublicAddrs),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),
 		slog.String("redis_addr", c.Redis.Addr),
@@ -437,6 +499,39 @@ func (c Config) PublicOrigin() string {
 		return ""
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host)
+}
+
+// httpURL reads an optional http(s) URL without credentials.
+func (l *loader) httpURL(name string) string {
+	v := l.string(name, "")
+	if v == "" {
+		return ""
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		l.fail(name, "expected an http(s) URL without credentials")
+		return ""
+	}
+	return strings.TrimSuffix(v, "/")
+}
+
+// ips reads a comma-separated list of IPv4 (v4) or IPv6 addresses.
+func (l *loader) ips(name string, v4 bool) []netip.Addr {
+	v := l.string(name, "")
+	var out []netip.Addr
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		a, err := netip.ParseAddr(part)
+		if err != nil || a.Is4() != v4 || a.Zone() != "" {
+			l.fail(name, "invalid address %q", part)
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 func (l *loader) logLevel(name string, def slog.Level) slog.Level {

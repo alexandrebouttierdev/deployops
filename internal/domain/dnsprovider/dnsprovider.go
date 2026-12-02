@@ -93,3 +93,26 @@ func ValidateToken(token string) (string, error) {
 	}
 	return token, nil
 }
+
+// Errors reported by provider adapters.
+var (
+	// ErrUnauthorized: the provider rejected the token (revoked, missing
+	// permission).
+	ErrUnauthorized = errors.New("dns provider rejected the token")
+	// ErrZoneNotFound: no zone of the account contains the name.
+	ErrZoneNotFound = errors.New("no dns zone contains this name")
+)
+
+// ProviderRecord is a record as seen at the provider.
+type ProviderRecord struct {
+	ID      string
+	Type    string
+	Name    string
+	Content string
+	TTL     int
+	Proxied bool
+	Comment string
+}
+
+// ManagedComment marks the records DeployOps creates for a domain.
+func ManagedComment(domainID uuid.UUID) string { return "deployops:" + domainID.String() }
