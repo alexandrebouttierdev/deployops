@@ -10,6 +10,21 @@ import (
 	"github.com/google/uuid"
 )
 
+type AcmeAccount struct {
+	ID                  uuid.UUID
+	DirectoryUrl        string
+	Email               string
+	EncryptedPrivateKey []byte
+	AccountUri          string
+	CreatedAt           time.Time
+}
+
+type AcmeHttpChallenge struct {
+	Token            string
+	KeyAuthorization string
+	ExpiresAt        time.Time
+}
+
 type Application struct {
 	ID                     uuid.UUID
 	Slug                   string
@@ -46,6 +61,20 @@ type ApplicationEnvironment struct {
 	AutoDeploy    bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+type Certificate struct {
+	DomainID            uuid.UUID
+	Status              string
+	NotBefore           *time.Time
+	NotAfter            *time.Time
+	Issuer              string
+	CertificatePem      string
+	EncryptedPrivateKey []byte
+	LastError           string
+	Failures            int32
+	NextAttemptAt       *time.Time
+	UpdatedAt           time.Time
 }
 
 type Deployment struct {
@@ -89,6 +118,53 @@ type DeploymentStep struct {
 	StartedAt    *time.Time
 	EndedAt      *time.Time
 	ErrorSummary string
+}
+
+type DnsProvider struct {
+	ID             uuid.UUID
+	Kind           string
+	Name           string
+	EncryptedToken []byte
+	Status         string
+	LastError      string
+	LastVerifiedAt *time.Time
+	CreatedBy      uuid.NullUUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type DnsRecord struct {
+	ID               uuid.UUID
+	DomainID         uuid.NullUUID
+	DnsProviderID    uuid.UUID
+	ZoneID           string
+	ProviderRecordID string
+	Type             string
+	Name             string
+	Content          string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type Domain struct {
+	ID                uuid.UUID
+	ApplicationID     uuid.UUID
+	Environment       string
+	Hostname          string
+	TargetPort        int32
+	Tls               string
+	RedirectHttps     bool
+	IsPrimary         bool
+	RedirectToPrimary bool
+	DnsProviderID     uuid.NullUUID
+	ManageDns         bool
+	ZoneID            string
+	DnsStatus         string
+	DnsDetail         string
+	DnsCheckedAt      *time.Time
+	CreatedBy         uuid.NullUUID
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 type GitConnection struct {

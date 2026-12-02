@@ -26,6 +26,10 @@ type Dependencies struct {
 	EnvVars        EnvVarService
 	Deployments    DeploymentService
 	Webhooks       WebhookService
+	Domains        DomainService
+	DNSProviders   DNSProviderService
+	// Challenges serves ACME HTTP-01 answers (public route).
+	Challenges ChallengeService
 	// WebhookLimiter throttles webhook deliveries per client IP.
 	WebhookLimiter Limiter
 	// PublicURL is the external URL of DeployOps, used to show webhook URLs.
@@ -76,6 +80,11 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	if deps.Webhooks != nil {
 		hooks = &webhookHandlers{svc: deps.Webhooks, limiter: deps.WebhookLimiter, publicURL: deps.PublicURL, logger: deps.Logger}
 		r.POST("/api/v1/webhooks/:provider/:id", hooks.receive)
+	}
+
+	// ACME HTTP-01 answers, routed here by Traefik for every host (ADR-011).
+	if deps.Challenges != nil {
+		r.GET("/.well-known/acme-challenge/:token", acmeChallenge(deps.Challenges, deps.Logger))
 	}
 
 	v1 := r.Group("/api/v1", apiGuard(cop))
@@ -130,6 +139,26 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.GET("/applications/:id/environments/:environment/variables", e.list)
 		authed.PUT("/applications/:id/environments/:environment/variables/:key", e.put)
 		authed.DELETE("/applications/:id/environments/:environment/variables/:key", e.remove)
+	}
+
+	if deps.Domains != nil {
+		h := &domainHandlers{svc: deps.Domains, logger: deps.Logger}
+		authed.GET("/applications/:id/domains", h.list)
+		authed.POST("/applications/:id/environments/:environment/domains", h.create)
+		authed.PATCH("/domains/:id", h.update)
+		authed.DELETE("/domains/:id", h.remove)
+		authed.POST("/domains/:id/primary", h.action(deps.Domains.SetPrimary))
+		authed.POST("/domains/:id/dns-check", h.action(deps.Domains.CheckDNS))
+		authed.POST("/domains/:id/certificate", h.action(deps.Domains.RequestCertificate))
+	}
+
+	if deps.DNSProviders != nil {
+		h := &dnsProviderHandlers{svc: deps.DNSProviders, logger: deps.Logger}
+		authed.GET("/dns-providers", h.list)
+		authed.POST("/dns-providers", h.create)
+		authed.PATCH("/dns-providers/:id", h.update)
+		authed.POST("/dns-providers/:id/verify", h.verify)
+		authed.DELETE("/dns-providers/:id", h.remove)
 	}
 
 	r.NoRoute(func(c *gin.Context) {

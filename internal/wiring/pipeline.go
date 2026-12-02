@@ -19,8 +19,9 @@ import (
 )
 
 // Pipeline builds the deployment use case. In the API only triggers,
-// cancellation and reads are used; the Worker also runs deployments.
-func Pipeline(cfg config.Config, pool *pgxpool.Pool, gitConnections *gitconn.Service, vars *envvars.Service, queue pipeline.Queue, logger *slog.Logger) *pipeline.Service {
+// cancellation and reads are used (routes is nil); the Worker also runs
+// deployments and publishes their routes.
+func Pipeline(cfg config.Config, pool *pgxpool.Pool, gitConnections *gitconn.Service, vars *envvars.Service, queue pipeline.Queue, routes pipeline.Routing, logger *slog.Logger) *pipeline.Service {
 	d := cfg.Deploy
 	client := docker.Client{Bin: d.DockerBin, Builder: d.Builder}
 	return pipeline.NewService(pipeline.Deps{
@@ -33,6 +34,7 @@ func Pipeline(cfg config.Config, pool *pgxpool.Pool, gitConnections *gitconn.Ser
 		Prober:       httpprobe.New(5 * time.Second),
 		Queue:        queue,
 		Logger:       logger.With("component", "pipeline"),
+		Routing:      routes,
 	}, pipeline.Options{
 		DataDir: d.DataDir, BuildTimeout: d.BuildTimeout, BuildConcurrency: d.BuildConcurrency,
 		WaitTimeout: d.WaitTimeout, Stabilization: d.Stabilization, HealthTimeout: d.HealthTimeout,

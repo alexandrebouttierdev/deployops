@@ -298,3 +298,37 @@ func TestDeployConfig(t *testing.T) {
 		t.Fatalf("timeouts beyond the task limit = %v", err)
 	}
 }
+
+func TestRoutingConfig(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"DATA_DIR": "/srv/dop/"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := cfg.Routing
+	if r.TraefikDir != "/srv/dop/traefik" || r.TraefikMountDir != "/etc/traefik/deployops" || r.TraefikContainer != "deployops-traefik" ||
+		r.ACMEDirectoryURL != LetsEncryptProduction || r.ACMERenewBefore != 30*24*time.Hour || len(r.PublicAddrs) != 0 {
+		t.Fatalf("defaults %+v", r)
+	}
+	cfg, err = Load(env(map[string]string{
+		"PUBLIC_IPV4": "203.0.113.10, 203.0.113.11", "PUBLIC_IPV6": "2001:db8::10",
+		"TRAEFIK_API_URL": "http://127.0.0.1:8082/", "TRAEFIK_ACME_UPSTREAM": "http://host.docker.internal:8080",
+		"ACME_DIRECTORY_URL": "https://acme-staging-v02.api.letsencrypt.org/directory", "ACME_EMAIL": "ops@example.com",
+		"DNS_RESOLVER": "1.1.1.1:53",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = cfg.Routing
+	if len(r.PublicAddrs) != 3 || r.TraefikAPIURL != "http://127.0.0.1:8082" || r.ACMEEmail != "ops@example.com" {
+		t.Fatalf("overrides %+v", r)
+	}
+	_, err = Load(env(map[string]string{
+		"PUBLIC_IPV4": "2001:db8::1", "PUBLIC_IPV6": "203.0.113.1", "TRAEFIK_API_URL": "ftp://x",
+		"ACME_EMAIL": "nope", "DNS_RESOLVER": "1.1.1.1", "ACME_DIRECTORY_URL": "https://u:p@acme.test/dir",
+	}))
+	for _, name := range []string{"PUBLIC_IPV4", "PUBLIC_IPV6", "TRAEFIK_API_URL", "ACME_EMAIL", "DNS_RESOLVER", "ACME_DIRECTORY_URL"} {
+		if err == nil || !strings.Contains(err.Error(), Prefix+name) {
+			t.Errorf("%s not reported: %v", name, err)
+		}
+	}
+}

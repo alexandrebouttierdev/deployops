@@ -1,8 +1,12 @@
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Panel } from "@/components/layout/Panel";
+import { can } from "@/features/auth/schemas";
+import { useCurrentUser } from "@/features/auth/session";
+import { DNSProvidersPanel } from "@/features/domains/DNSProvidersPanel";
 import { env } from "@/lib/env";
 
 export function SettingsPage() {
+  const { data: user } = useCurrentUser();
   const rows = [
     { label: "Version de l'interface", value: __APP_VERSION__, mono: true },
     { label: "Adresse de l'API", value: env.apiBaseUrl, mono: true },
@@ -13,7 +17,7 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="Paramètres"
-        description="Les réglages des utilisateurs, des notifications et des fournisseurs Git seront regroupés ici."
+        description="Réglages de cette instance et comptes des fournisseurs DNS."
       />
       <Panel title="Cette instance">
         <dl className="divide-y divide-line">
@@ -25,6 +29,11 @@ export function SettingsPage() {
           ))}
         </dl>
       </Panel>
+      {can(user, "domains:write") && (
+        <div className="mt-6">
+          <DNSProvidersPanel canManage={can(user, "settings:manage")} />
+        </div>
+      )}
     </>
   );
 }

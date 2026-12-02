@@ -53,7 +53,9 @@ curl -s http://127.0.0.1:8081/ready
 | `make test` | Tests unitaires Go |
 | `make test-integration` | Tests d'intégration (PostgreSQL et Redis requis) |
 | `make builder` | Crée le démon BuildKit rootless et le builder buildx `deployops` |
-| `make test-docker` | Build isolé et Compose sur un Docker réel |
+| `make traefik` | Lance Traefik (configuration générée dans `var/traefik`, ports 8880/8443/8082 sur 127.0.0.1) |
+| `make test-docker` | Build isolé, Compose et Traefik sur un Docker réel |
+| `make test-acme` | Émission de certificats contre Pebble (HTTP-01, DNS-01, wildcard) |
 | `make test-e2e` | Pipeline complet (PostgreSQL, Docker, builder) |
 | `make build` | Binaires `bin/deployops-api` et `bin/deployops-worker` |
 | `make web-install` | Installe les dépendances frontend (lockfile figé) |
@@ -107,18 +109,57 @@ deployops-api reencrypt                        # idempotent, relançable
 - Les commandes externes ne reçoivent pas l'environnement du Worker (clé de
   chiffrement), seulement une liste blanche (`PATH`, `DOCKER_*`, proxy).
 
+## Domaines, Traefik et certificats (ADR-010, ADR-011)
+
+- `make traefik` lance `deployops-traefik` (`traefik:v3.7.18`, sans socket
+  Docker, sans capacité, même UID que vous). Le Worker écrit sa configuration
+  dynamique dans `DEPLOYOPS_TRAEFIK_DIR` (`var/traefik`) : fichiers validés,
+  activés atomiquement, dernière version valide dans `last-valid/`, et
+  vérifiés par l'API privée de Traefik (`127.0.0.1:8082`). Au démarrage puis
+  toutes les 10 minutes, le Worker régénère tout depuis la base.
+- Essai local : ajoutez un domaine (par exemple `app.deployops.test`) puis
+  `curl -H 'Host: app.deployops.test' http://127.0.0.1:8880/`. Tant
+  qu'aucun déploiement n'a réussi, Traefik répond 502.
+- Certificats : DeployOps les obtient lui-même avec lego. Le défi HTTP-01
+  exige `DEPLOYOPS_TRAEFIK_ACME_UPSTREAM` (l'API vue depuis Traefik, par
+  exemple `http://host.docker.internal:8080` avec une API écoutant sur une
+  adresse joignable depuis Docker) ; le défi DNS-01 exige un fournisseur
+  Cloudflare (Paramètres).
+- `make test-acme` compile Pebble et `pebble-challtestsrv` (autorité ACME de
+  test de Let's Encrypt) depuis leurs sources Go et valide réellement les
+  défis HTTP-01 et DNS-01 (wildcard compris).
+
+### Vérification contre Let's Encrypt staging
+
+Elle exige un serveur joignable depuis Internet sur le port 80 et un nom
+pointant vers lui :
+
+1. `DEPLOYOPS_ACME_DIRECTORY_URL=https://acme-staging-v02.api.letsencrypt.org/directory`,
+   `DEPLOYOPS_ACME_EMAIL`, `DEPLOYOPS_PUBLIC_IPV4` et
+   `DEPLOYOPS_TRAEFIK_ACME_UPSTREAM` renseignés ; Traefik publié sur 80/443.
+2. Ajouter le domaine (HTTP-01), vérifier le DNS, puis attendre l'état
+   « Certificat jusqu'au … » (émetteur `(STAGING) …`).
+3. Wildcard : compte Cloudflare (jeton `Zone:Read` + `DNS:Edit`), domaine
+   `*.exemple.fr` en DNS-01.
+4. Renouvellement : `DEPLOYOPS_ACME_RENEW_BEFORE=2200h` (plus que la durée
+   de validité) force un renouvellement à la tâche horaire suivante.
+
+Repasser ensuite à l'annuaire de production (valeur par défaut).
+
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute quatre jobs sans aucun secret externe :
+`.github/workflows/ci.yml` exécute cinq jobs sans aucun secret externe :
 
 - **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
   des conteneurs de service PostgreSQL et Redis (dont migrations
   up → down → up), CLI goose, `sqlc diff`, build des binaires.
 - **Frontend** : installation avec lockfile figé, ESLint, TypeScript, Vitest,
   build.
-- **Pipeline** : `make builder`, puis `make test-docker` et `make test-e2e`
-  (build d'un dépôt d'exemple, déploiement Compose, vérification HTTP,
-  redéploiement par digest, build en échec).
+- **Pipeline** : `make builder`, puis `make test-docker` (dont Traefik réel :
+  redirection HTTP → HTTPS, certificat servi) et `make test-e2e` (build d'un
+  dépôt d'exemple, déploiement Compose, vérification HTTP, redéploiement par
+  digest, build en échec).
+- **Certificats ACME** : `make test-acme` contre Pebble.
 - **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
   `recommended`, configuration dans `redocly.yaml`).
 

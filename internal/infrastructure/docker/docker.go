@@ -248,3 +248,50 @@ func sortedKeys(m map[string]string) []string {
 	slices.Sort(keys)
 	return keys
 }
+
+var containerNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+
+// ConnectNetwork attaches container to network (ADR-010). It is
+// idempotent, and a no-op while the network does not exist (application
+// never deployed).
+func (c Client) ConnectNetwork(ctx context.Context, network, container string) error {
+	if !projectPattern.MatchString(network) || !containerNamePattern.MatchString(container) {
+		return fmt.Errorf("invalid network %q or container %q", network, container)
+	}
+	if _, err := c.output(ctx, "network", "inspect", "--format", "{{.Name}}", network); err != nil {
+		return nil //nolint:nilerr // no such network yet: nothing to attach
+	}
+	raw, err := c.output(ctx, "container", "inspect", "--format", "{{json .NetworkSettings.Networks}}", container)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", container, err)
+	}
+	var networks map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &networks); err != nil {
+		return fmt.Errorf("decode networks of %s: %w", container, err)
+	}
+	if _, ok := networks[network]; ok {
+		return nil
+	}
+	_, err = c.output(ctx, "network", "connect", network, container)
+	return err
+}
+
+// DisconnectNetwork detaches container from network, if attached.
+func (c Client) DisconnectNetwork(ctx context.Context, network, container string) error {
+	if !projectPattern.MatchString(network) || !containerNamePattern.MatchString(container) {
+		return fmt.Errorf("invalid network %q or container %q", network, container)
+	}
+	raw, err := c.output(ctx, "container", "inspect", "--format", "{{json .NetworkSettings.Networks}}", container)
+	if err != nil {
+		return nil //nolint:nilerr // no Traefik container: nothing to detach
+	}
+	var networks map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &networks); err != nil {
+		return fmt.Errorf("decode networks of %s: %w", container, err)
+	}
+	if _, ok := networks[network]; !ok {
+		return nil
+	}
+	_, err = c.output(ctx, "network", "disconnect", network, container)
+	return err
+}

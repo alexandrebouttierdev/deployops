@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -36,6 +36,8 @@ tags:
     description: Webhooks GitHub et GitLab (ADR-006)
   - name: deployments
     description: Déploiements, étapes et logs (ADR-008, ADR-009)
+  - name: domains
+    description: Domaines, DNS Cloudflare et certificats (ADR-010, ADR-011)
 paths:
   /health:
     get:
@@ -1035,6 +1037,374 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /.well-known/acme-challenge/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{16,255}$"
+    get:
+      tags: [domains]
+      operationId: getACMEChallenge
+      summary: Réponse à un défi ACME HTTP-01
+      description: |
+        Public, hors `/api/v1` : Traefik y envoie ce chemin pour tous les
+        hôtes pendant l'émission d'un certificat (ADR-011).
+      security: []
+      responses:
+        "200":
+          description: Autorisation de clé attendue par l'autorité
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Défi inconnu ou expiré
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/v1/applications/{id}/domains:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [domains]
+      operationId: listApplicationDomains
+      summary: Domaines d'une application (tous environnements)
+      description: Permission `applications:read`. Domaine principal en premier dans chaque environnement.
+      responses:
+        "200":
+          description: Domaines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Domain"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/applications/{id}/environments/{environment}/domains:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+      - $ref: "#/components/parameters/EnvironmentName"
+    post:
+      tags: [domains]
+      operationId: createDomain
+      summary: Ajoute un domaine à un environnement
+      description: |
+        Permission `domains:write`. Le premier domaine non wildcard devient
+        principal. Valeurs par défaut : port de l'application, `tls: http01`
+        (`dns01` pour un wildcard), `redirect_https: true` si TLS. La route
+        Traefik, les enregistrements DNS gérés et le certificat sont appliqués
+        de façon asynchrone par le Worker ; la résolution DNS est vérifiée à
+        la création.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DomainSettings"
+                - type: object
+                  required: [hostname]
+                  properties:
+                    hostname:
+                      type: string
+                      maxLength: 253
+                      description: Nom ASCII (punycode pour un IDN), `*.` en tête pour un wildcard.
+                      examples: [app.example.com, "*.preview.example.com"]
+      responses:
+        "201":
+          description: Domaine créé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/domains/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    patch:
+      tags: [domains]
+      operationId: updateDomain
+      summary: Modifie les réglages d'un domaine
+      description: |
+        Permission `domains:write`. Le nom est immuable. `redirect_to_primary`,
+        `dns_provider_id` et `manage_dns` sont remplacés par la valeur envoyée
+        (absents : faux / aucun).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DomainSettings"
+      responses:
+        "200":
+          description: Domaine modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [domains]
+      operationId: deleteDomain
+      summary: Supprime un domaine
+      description: |
+        Retire la route, le certificat et les enregistrements DNS gérés. Le
+        domaine principal ne peut être supprimé que s'il est le dernier de
+        son environnement.
+      responses:
+        "204":
+          description: Domaine supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/domains/{id}/primary:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [domains]
+      operationId: setPrimaryDomain
+      summary: Définit le domaine principal de son environnement
+      description: Permission `domains:write`. Un wildcard ne peut pas être principal.
+      responses:
+        "200":
+          description: Nouveau domaine principal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/domains/{id}/dns-check:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [domains]
+      operationId: checkDomainDNS
+      summary: Vérifie la résolution DNS maintenant
+      description: Permission `applications:read`. Compare les adresses résolues aux adresses publiques configurées.
+      responses:
+        "200":
+          description: Domaine avec le résultat de la vérification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/domains/{id}/certificate:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [domains]
+      operationId: requestDomainCertificate
+      summary: Demande une émission immédiate du certificat
+      description: Permission `domains:write`. Ignore l'attente après échec ; l'émission est asynchrone.
+      responses:
+        "200":
+          description: Demande mise en file
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/dns-providers:
+    get:
+      tags: [domains]
+      operationId: listDNSProviders
+      summary: Fournisseurs DNS
+      description: Permission `domains:write`. Les jetons ne sont jamais renvoyés.
+      responses:
+        "200":
+          description: Fournisseurs triés par nom
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DNSProvider"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [domains]
+      operationId: createDNSProvider
+      summary: Ajoute un compte Cloudflare
+      description: |
+        Permission `settings:manage`. Le jeton (permissions minimales
+        `Zone:Read` et `DNS:Edit`) est vérifié auprès de Cloudflare puis
+        chiffré au repos (ADR-005).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, token]
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                token:
+                  type: string
+                  writeOnly: true
+                  minLength: 20
+                  maxLength: 512
+      responses:
+        "201":
+          description: Fournisseur enregistré
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DNSProvider"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/dns-providers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    patch:
+      tags: [domains]
+      operationId: updateDNSProvider
+      summary: Renomme un fournisseur ou remplace son jeton
+      description: Permission `settings:manage`. Un jeton vide conserve le jeton actuel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                token:
+                  type: string
+                  writeOnly: true
+                  maxLength: 512
+      responses:
+        "200":
+          description: Fournisseur modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DNSProvider"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [domains]
+      operationId: deleteDNSProvider
+      summary: Supprime un fournisseur inutilisé
+      responses:
+        "204":
+          description: Fournisseur supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/dns-providers/{id}/verify:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [domains]
+      operationId: verifyDNSProvider
+      summary: Vérifie à nouveau le jeton
+      description: Permission `settings:manage`. Un jeton refusé marque le fournisseur `invalid`.
+      responses:
+        "200":
+          description: Fournisseur avec le résultat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DNSProvider"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   parameters:
     EnvironmentName:
@@ -1618,6 +1988,128 @@ components:
                     type: string
                   message:
                     type: string
+    TLSMode:
+      type: string
+      enum: [none, http01, dns01]
+      description: Certificat Let's Encrypt par défi HTTP-01 ou DNS-01 (wildcard), ou HTTP seul.
+    DomainSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        target_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        tls:
+          $ref: "#/components/schemas/TLSMode"
+        redirect_https:
+          type: boolean
+        redirect_to_primary:
+          type: boolean
+          default: false
+        dns_provider_id:
+          type: [string, "null"]
+          format: uuid
+        manage_dns:
+          type: boolean
+          default: false
+          description: DeployOps crée et supprime les enregistrements A/AAAA chez le fournisseur.
+    Domain:
+      type: object
+      required: [id, application_id, environment, hostname, target_port, tls, redirect_https, is_primary,
+        redirect_to_primary, dns_provider_id, manage_dns, dns, certificate, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        application_id:
+          type: string
+          format: uuid
+        environment:
+          $ref: "#/components/schemas/EnvironmentName"
+        hostname:
+          type: string
+        target_port:
+          type: integer
+        tls:
+          $ref: "#/components/schemas/TLSMode"
+        redirect_https:
+          type: boolean
+          description: Appliquée dès qu'un certificat est valide.
+        is_primary:
+          type: boolean
+        redirect_to_primary:
+          type: boolean
+        dns_provider_id:
+          type: [string, "null"]
+          format: uuid
+        manage_dns:
+          type: boolean
+        dns:
+          type: object
+          required: [status, detail, checked_at]
+          properties:
+            status:
+              type: string
+              enum: [unknown, ok, mismatch, unresolved, error]
+            detail:
+              type: string
+            checked_at:
+              type: [string, "null"]
+              format: date-time
+        certificate:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Certificate"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Certificate:
+      type: object
+      required: [status, not_before, not_after, issuer, last_error, next_attempt_at]
+      properties:
+        status:
+          type: string
+          enum: [pending, valid, failed]
+        not_before:
+          type: [string, "null"]
+          format: date-time
+        not_after:
+          type: [string, "null"]
+          format: date-time
+        issuer:
+          type: string
+        last_error:
+          type: string
+        next_attempt_at:
+          type: [string, "null"]
+          format: date-time
+    DNSProvider:
+      type: object
+      required: [id, kind, name, status, last_error, last_verified_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [cloudflare]
+        name:
+          type: string
+        status:
+          type: string
+          enum: [active, invalid]
+        last_error:
+          type: string
+        last_verified_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
   responses:
     NotFound:
       description: Ressource introuvable (`NOT_FOUND`)

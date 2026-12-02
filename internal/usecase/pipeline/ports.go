@@ -13,6 +13,7 @@ import (
 	"deployops/internal/domain/application"
 	"deployops/internal/domain/deployment"
 	"deployops/internal/domain/git"
+	"deployops/internal/domain/route"
 	"deployops/internal/usecase/gitconn"
 )
 
@@ -124,6 +125,12 @@ type Engine interface {
 // Prober checks an HTTP endpoint (2xx or 3xx).
 type Prober interface {
 	Probe(ctx context.Context, url string) error
+}
+
+// Routing publishes the Traefik routes of an environment and attaches
+// Traefik to its network (ADR-010).
+type Routing interface {
+	SyncEnvironment(ctx context.Context, t route.Target) error
 }
 
 // Queue enqueues and cancels Worker tasks.

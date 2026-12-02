@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -9,12 +10,20 @@ import (
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
+
+	"deployops/internal/domain/application"
+	"deployops/internal/domain/route"
 )
 
 // Task types enqueued by the API and the Worker.
 const (
 	TypeWebhookDelivery = "webhook:delivery"
 	TypeDeploymentRun   = "deployment:run"
+	// Routing, records and certificates (ADR-010, ADR-011).
+	TypeRoutingSync      = "routing:sync"
+	TypeCertificateIssue = "certificate:issue"
+	TypeDNSRecords       = "dns:records"
+	TypeDNSCleanup       = "dns:cleanup"
 )
 
 // DeploymentTimeout bounds one pipeline run (ADR-009).
@@ -90,4 +99,68 @@ func TaskUUID(t *asynq.Task) (uuid.UUID, error) {
 		return uuid.Nil, fmt.Errorf("%w: invalid payload: %v", asynq.SkipRetry, err)
 	}
 	return id, nil
+}
+
+type targetPayload struct {
+	ApplicationID uuid.UUID `json:"application_id"`
+	Environment   string    `json:"environment"`
+}
+
+// EnqueueRoutingSync queues the projection of one environment onto
+// Traefik. Projections are idempotent and read the current state, so no
+// task ID: a change made while a sync runs gets its own sync.
+func (c *Client) EnqueueRoutingSync(ctx context.Context, t route.Target) error {
+	payload, err := json.Marshal(targetPayload{ApplicationID: t.ApplicationID, Environment: string(t.Environment)})
+	if err != nil {
+		return err
+	}
+	if _, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeRoutingSync, payload),
+		asynq.Queue(QueueCritical), asynq.MaxRetry(5), asynq.Timeout(2*time.Minute)); err != nil {
+		return fmt.Errorf("enqueue routing sync: %w", err)
+	}
+	return nil
+}
+
+// RoutingTarget reads the payload of a routing sync task.
+func RoutingTarget(t *asynq.Task) (route.Target, error) {
+	var p targetPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil || p.ApplicationID == uuid.Nil {
+		return route.Target{}, fmt.Errorf("%w: invalid payload", asynq.SkipRetry)
+	}
+	env, err := application.ParseEnvironment(p.Environment)
+	if err != nil {
+		return route.Target{}, fmt.Errorf("%w: invalid environment", asynq.SkipRetry)
+	}
+	return route.Target{ApplicationID: p.ApplicationID, Environment: env}, nil
+}
+
+// EnqueueCertificate queues an issuance. One per domain at a time (task
+// ID); the use case schedules retries itself (ADR-011), hence MaxRetry 0.
+func (c *Client) EnqueueCertificate(ctx context.Context, domainID uuid.UUID) error {
+	_, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeCertificateIssue, []byte(domainID.String())),
+		asynq.TaskID(TypeCertificateIssue+":"+domainID.String()),
+		asynq.Queue(QueueDefault), asynq.MaxRetry(0), asynq.Timeout(10*time.Minute))
+	if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {
+		return fmt.Errorf("enqueue certificate %s: %w", domainID, err)
+	}
+	return nil
+}
+
+// EnqueueDNSRecords queues the reconciliation of the managed records of a
+// domain.
+func (c *Client) EnqueueDNSRecords(ctx context.Context, domainID uuid.UUID) error {
+	if _, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeDNSRecords, []byte(domainID.String())),
+		asynq.Queue(QueueDefault), asynq.MaxRetry(8), asynq.Timeout(2*time.Minute)); err != nil {
+		return fmt.Errorf("enqueue dns records %s: %w", domainID, err)
+	}
+	return nil
+}
+
+// EnqueueDNSCleanup queues the deletion of orphan managed records.
+func (c *Client) EnqueueDNSCleanup(ctx context.Context) error {
+	if _, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeDNSCleanup, nil),
+		asynq.Queue(QueueLow), asynq.MaxRetry(8), asynq.Timeout(5*time.Minute)); err != nil {
+		return fmt.Errorf("enqueue dns cleanup: %w", err)
+	}
+	return nil
 }

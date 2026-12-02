@@ -102,19 +102,36 @@ func run() error {
 		}
 	}()
 	gitConnections := wiring.GitConnections(cfg, pool, keys, logger)
-	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, logger)
+	routes, err := wiring.Routing(cfg, pool, keys, logger)
+	if err != nil {
+		return fmt.Errorf("traefik directory: %w", err)
+	}
+	dns := wiring.DNSProviders(cfg, pool, keys, logger)
+	certs, err := wiring.Certificates(cfg, pool, keys, dns, routes, taskClient, logger)
+	if err != nil {
+		return err
+	}
+	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, logger)
 	dockerClient := docker.Client{Bin: cfg.Deploy.DockerBin, Builder: cfg.Deploy.Builder}
 	if err := dockerClient.CheckBuilder(ctx); err != nil {
 		logger.Warn("BuildKit builder unavailable: builds will fail until it is created (make builder)", "error", err)
 	}
 
 	mux := tasks.NewMux(tasks.Dependencies{
-		Logger:      logger,
-		Sessions:    authSvc,
-		Git:         gitConnections,
-		Webhooks:    wiring.Webhooks(pool, nil, keys, logger).WithDeployer(deployments),
-		Deployments: deployments,
+		Logger:       logger,
+		Sessions:     authSvc,
+		Git:          gitConnections,
+		Webhooks:     wiring.Webhooks(pool, nil, keys, logger).WithDeployer(deployments),
+		Deployments:  deployments,
+		Routing:      routes,
+		Certificates: certs,
+		DNS:          dns,
 	})
+	// Rebuild Traefik's configuration at startup (Traefik may have been
+	// recreated, files edited by hand): ADR-010.
+	if err := routes.Reconcile(ctx); err != nil {
+		logger.Warn("initial routing reconciliation incomplete", "error", err)
+	}
 	if err := taskSrv.Start(mux); err != nil {
 		return fmt.Errorf("start task server: %w", err)
 	}
