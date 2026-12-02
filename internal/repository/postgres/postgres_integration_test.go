@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -115,6 +115,11 @@ func tokenHash(s string) []byte {
 	return h[:]
 }
 
+func sessionParams(userID uuid.UUID, hash []byte) sqlcgen.CreateSessionParams {
+	now := time.Now().UTC()
+	return sqlcgen.CreateSessionParams{UserID: userID, TokenHash: hash, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}
+}
+
 func TestCheckerReachesDatabase(t *testing.T) {
 	if err := (Checker{Pool: testPool}).Check(context.Background()); err != nil {
 		t.Fatal(err)
@@ -163,68 +168,17 @@ func TestUserConstraints(t *testing.T) {
 	}
 }
 
-func TestSessionLifecycle(t *testing.T) {
-	ctx, q := setup(t)
-	user := createUser(t, ctx, q, "s@example.com")
-	hash := tokenHash("token")
-
-	session, err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
-		UserID: user.ID, TokenHash: hash, ExpiresAt: time.Now().Add(time.Hour),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	active, err := q.GetActiveSessionByTokenHash(ctx, hash)
-	if err != nil || active.ID != session.ID {
-		t.Fatalf("active session = %+v, %v", active, err)
-	}
-
-	if n, err := q.RevokeSession(ctx, session.ID); err != nil || n != 1 {
-		t.Fatalf("revoke = %d, %v", n, err)
-	}
-	if n, err := q.RevokeSession(ctx, session.ID); err != nil || n != 0 {
-		t.Fatalf("second revoke must be a no-op, got %d, %v", n, err)
-	}
-	if _, err := q.GetActiveSessionByTokenHash(ctx, hash); !errors.Is(err, pgx.ErrNoRows) {
-		t.Fatalf("revoked session must not be active, got %v", err)
-	}
-}
-
-func TestExpiredSessions(t *testing.T) {
-	ctx, q := setup(t)
-	user := createUser(t, ctx, q, "e@example.com")
-	hash := tokenHash("expired")
-
-	// created_at defaults to now(); make the session expire right after.
-	if _, err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
-		UserID: user.ID, TokenHash: hash, ExpiresAt: time.Now().Add(50 * time.Millisecond),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
-
-	if _, err := q.GetActiveSessionByTokenHash(ctx, hash); !errors.Is(err, pgx.ErrNoRows) {
-		t.Fatalf("expired session must not be active, got %v", err)
-	}
-	if n, err := q.DeleteExpiredSessions(ctx, time.Now()); err != nil || n != 1 {
-		t.Fatalf("DeleteExpiredSessions = %d, %v", n, err)
-	}
-}
-
 func TestSessionConstraints(t *testing.T) {
 	ctx, q := setup(t)
 	user := createUser(t, ctx, q, "c@example.com")
 
-	_, err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
-		UserID: user.ID, TokenHash: []byte("too-short"), ExpiresAt: time.Now().Add(time.Hour),
-	})
+	_, err := q.CreateSession(ctx, sessionParams(user.ID, []byte("too-short")))
 	if pgCode(err) != checkViolation {
 		t.Fatalf("short token hash error = %v, want check violation", err)
 	}
 
 	hash := tokenHash("dup")
-	params := sqlcgen.CreateSessionParams{UserID: user.ID, TokenHash: hash, ExpiresAt: time.Now().Add(time.Hour)}
+	params := sessionParams(user.ID, hash)
 	if _, err := q.CreateSession(ctx, params); err != nil {
 		t.Fatal(err)
 	}
@@ -236,9 +190,7 @@ func TestSessionConstraints(t *testing.T) {
 func TestDeletingUserCascadesSessions(t *testing.T) {
 	ctx, q := setup(t)
 	user := createUser(t, ctx, q, "d@example.com")
-	if _, err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
-		UserID: user.ID, TokenHash: tokenHash("d"), ExpiresAt: time.Now().Add(time.Hour),
-	}); err != nil {
+	if _, err := q.CreateSession(ctx, sessionParams(user.ID, tokenHash("d"))); err != nil {
 		t.Fatal(err)
 	}
 

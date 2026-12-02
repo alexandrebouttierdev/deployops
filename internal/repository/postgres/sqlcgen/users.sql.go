@@ -11,6 +11,19 @@ import (
 	"github.com/google/uuid"
 )
 
+const administratorExists = `-- name: AdministratorExists :one
+SELECT EXISTS (
+    SELECT 1 FROM users WHERE role = 'administrator'
+)
+`
+
+func (q *Queries) AdministratorExists(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, administratorExists)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, password_hash, role)
 VALUES ($1, $2, $3)
@@ -73,4 +86,15 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lockAdministratorBootstrap = `-- name: LockAdministratorBootstrap :exec
+SELECT pg_advisory_xact_lock(hashtextextended('deployops.bootstrap_administrator', 0))
+`
+
+// Verrou consultatif de transaction : sérialise la création de
+// l'administrateur initial (ADR-004).
+func (q *Queries) LockAdministratorBootstrap(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAdministratorBootstrap)
+	return err
 }

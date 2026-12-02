@@ -13,19 +13,28 @@ import (
 )
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (user_id, token_hash, expires_at)
-VALUES ($1, $2, $3)
+INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id, user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at
 `
 
 type CreateSessionParams struct {
-	UserID    uuid.UUID
-	TokenHash []byte
-	ExpiresAt time.Time
+	UserID     uuid.UUID
+	TokenHash  []byte
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	ExpiresAt  time.Time
 }
 
+// Les dates viennent de l'horloge applicative (domaine session).
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
-	row := q.db.QueryRow(ctx, createSession, arg.UserID, arg.TokenHash, arg.ExpiresAt)
+	row := q.db.QueryRow(ctx, createSession,
+		arg.UserID,
+		arg.TokenHash,
+		arg.CreatedAt,
+		arg.LastSeenAt,
+		arg.ExpiresAt,
+	)
 	var i Session
 	err := row.Scan(
 		&i.ID,
@@ -39,52 +48,102 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 	return i, err
 }
 
-const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions
-WHERE expires_at <= $1::timestamptz
+const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
+SELECT id, user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at FROM sessions
+WHERE token_hash = $1
 `
 
-func (q *Queries) DeleteExpiredSessions(ctx context.Context, before time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredSessions, before)
+// Renvoie la session quel que soit son état : le domaine décide si elle est active.
+func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (Session, error) {
+	row := q.db.QueryRow(ctx, getSessionByTokenHash, tokenHash)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.LastSeenAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
+const purgeSessions = `-- name: PurgeSessions :execrows
+DELETE FROM sessions
+WHERE expires_at <= $1::timestamptz
+   OR revoked_at <= $1::timestamptz
+   OR last_seen_at <= $2::timestamptz
+`
+
+type PurgeSessionsParams struct {
+	Cutoff     time.Time
+	IdleCutoff time.Time
+}
+
+// Supprime les sessions terminées avant cutoff (expiration, révocation) ou
+// inactives depuis idle_cutoff.
+func (q *Queries) PurgeSessions(ctx context.Context, arg PurgeSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeSessions, arg.Cutoff, arg.IdleCutoff)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
-SELECT id, user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at FROM sessions
-WHERE token_hash = $1
-  AND revoked_at IS NULL
-  AND expires_at > now()
-`
-
-func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, tokenHash []byte) (Session, error) {
-	row := q.db.QueryRow(ctx, getActiveSessionByTokenHash, tokenHash)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.TokenHash,
-		&i.CreatedAt,
-		&i.LastSeenAt,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-	)
-	return i, err
 }
 
 const revokeSession = `-- name: RevokeSession :execrows
 UPDATE sessions
-SET revoked_at = now()
-WHERE id = $1
+SET revoked_at = $1::timestamptz
+WHERE id = $2
   AND revoked_at IS NULL
 `
 
-func (q *Queries) RevokeSession(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeSession, id)
+type RevokeSessionParams struct {
+	RevokedAt time.Time
+	ID        uuid.UUID
+}
+
+func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeSession, arg.RevokedAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeUserSessions = `-- name: RevokeUserSessions :execrows
+UPDATE sessions
+SET revoked_at = $1::timestamptz
+WHERE user_id = $2
+  AND revoked_at IS NULL
+`
+
+type RevokeUserSessionsParams struct {
+	RevokedAt time.Time
+	UserID    uuid.UUID
+}
+
+func (q *Queries) RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeUserSessions, arg.RevokedAt, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const touchSession = `-- name: TouchSession :exec
+UPDATE sessions
+SET last_seen_at = $1::timestamptz
+WHERE id = $2
+  AND last_seen_at < $1::timestamptz
+`
+
+type TouchSessionParams struct {
+	SeenAt time.Time
+	ID     uuid.UUID
+}
+
+func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
+	_, err := q.db.Exec(ctx, touchSession, arg.SeenAt, arg.ID)
+	return err
 }
