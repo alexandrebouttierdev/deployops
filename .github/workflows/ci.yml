@@ -113,7 +113,7 @@ jobs:
   pipeline:
     name: Pipeline (Docker, BuildKit)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:18.7-alpine
@@ -146,7 +146,7 @@ jobs:
           BUILDKIT_MEMORY: 2g
         run: make builder
 
-      - name: Client Docker (build isolé, Compose)
+      - name: Docker réel (build isolé, Compose, Traefik, scanners)
         run: make test-docker
 
       - name: Pipeline de bout en bout

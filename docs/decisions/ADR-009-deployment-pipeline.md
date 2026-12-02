@@ -19,7 +19,7 @@ redéploiement d'un déploiement réussi (`redeploy`, sans build : même digest)
 
 ```text
 queued ─► preparing ─► building ─► scanning ─► deploying ─► verifying ─► succeeded
-                 │                     └─► blocked             (Security Gate, phase 5)
+                 │                     └─► blocked             (Security Gate, ADR-012)
                  └──────────────────────────► deploying     (redeploy : pas de build)
 tout état non terminal ─► failed | cancelled
 ```
@@ -27,8 +27,9 @@ tout état non terminal ─► failed | cancelled
 Étapes tracées, chacune avec état (`pending`, `running`, `succeeded`,
 `failed`, `skipped`, `cancelled`), dates et synthèse d'erreur **non
 sensible** : `prepare`, `clone`, `build`, `scan`, `deploy`, `verify`.
-En phase 3, `scan` est `skipped` (scanners en phase 5) ; un redéploiement
-saute `clone`, `build` et `scan`.
+L'étape `scan` exécute les scanners et le Security Gate
+([ADR-012](ADR-012-security-scans.md)) ; un redéploiement saute `clone`,
+`build` et `scan` (son image a déjà été analysée).
 
 Chaque transition est une mise à jour conditionnelle
 (`UPDATE … WHERE id = $1 AND status = $2`).
@@ -93,8 +94,8 @@ version précédente est une action explicite (redéploiement, §13.4).
   ligne indique la troncature.
 - **Masquage** : avant écriture, le Worker remplace par `***` le token Git et
   toutes les valeurs des variables secrètes de l'environnement.
-- Les rapports volumineux des scanners (phase 5) iront dans des fichiers sous
-  `DEPLOYOPS_DATA_DIR/reports/`, référencés en base.
+- Les SBOM sont des fichiers sous `DEPLOYOPS_DATA_DIR/reports/`, référencés
+  en base ; les constats des scanners sont en base (ADR-012).
 
 ### Rétention (§26.7)
 

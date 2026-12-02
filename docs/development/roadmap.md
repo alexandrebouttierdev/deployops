@@ -87,11 +87,11 @@ la machine à états du pipeline (phase 3).
 
 | Tâche | Vérification |
 |---|---|
-| [ ] Exécution contrôlée des scanners (Semgrep, Gitleaks, Trivy, Grype, Syft, Hadolint) | Tests par adaptateur |
-| [ ] Génération SBOM | Test sur image d'exemple |
-| [ ] Agrégation et persistance des rapports (sans secret en clair) | Tests |
-| [ ] Security Gate configurable par application | Tests des politiques |
-| [ ] Blocage des déploiements, raison exploitable | Tests de bout en bout du pipeline |
+| [x] Exécution contrôlée des scanners (Semgrep, Gitleaks, Trivy, Grype, Syft, Hadolint) | Tests par adaptateur (sorties réelles) et exécution réelle (`make test-docker`) ; [ADR-012](../decisions/ADR-012-security-scans.md) |
+| [x] Génération SBOM | Test sur image d'exemple (CycloneDX par Syft) |
+| [x] Agrégation et persistance des rapports (sans secret en clair) | Tests (analyseurs, PostgreSQL, API) |
+| [x] Security Gate configurable par application | Tests des politiques |
+| [x] Blocage des déploiements, raison exploitable | Tests de bout en bout du pipeline (`make test-e2e`) |
 
 ## Phase 6 — Finition et distribution
 
