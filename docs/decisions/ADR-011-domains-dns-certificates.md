@@ -40,8 +40,7 @@ nom égal à celui de DeployOps (`DEPLOYOPS_PUBLIC_URL`), changement de
 principal laissant des redirections vers un domaine absent, suppression du
 principal tant que d'autres domaines existent (choisir d'abord un autre
 principal). Un nom exact couvert par le wildcard d'une autre application
-est autorisé : le nom exact est prioritaire (ADR-010) ; l'interface le
-signale.
+est autorisé : le nom exact est prioritaire (ADR-010).
 
 ### Vérification DNS (§14.3)
 
@@ -132,7 +131,9 @@ reste la source : les fichiers sont réécrits à la réconciliation.
 - succès : `routing:sync` de l'environnement pour déclarer le certificat.
 
 Tant qu'aucun certificat n'est valide, Traefik présente son certificat par
-défaut : le domaine est servi en HTTPS non fiable, l'interface l'indique.
+défaut sur HTTPS, et la redirection HTTP → HTTPS n'est **pas** appliquée :
+le domaine reste utilisable en HTTP le temps de l'émission ; l'interface
+indique « HTTPS forcé dès que le certificat sera valide ».
 
 ### Suppression (§14.3)
 

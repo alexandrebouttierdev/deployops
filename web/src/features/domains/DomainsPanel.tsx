@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ENVIRONMENT_LABELS, type Application, type EnvironmentName } from "@/features/applications/api";
 import { applyServerErrors, errorMessage } from "@/lib/api/form-errors";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import {
   DNS_STATUS_LABELS,
   TLS_LABELS,
@@ -113,7 +113,11 @@ function DomainItem({ app, domain: d, canWrite, providers }: { app: Application;
   const details = [
     `port ${String(d.target_port)}`,
     TLS_LABELS[d.tls],
-    d.redirect_https && d.tls !== "none" ? "HTTPS forcé" : null,
+    d.redirect_https && d.tls !== "none"
+      ? d.certificate?.status === "valid"
+        ? "HTTPS forcé"
+        : "HTTPS forcé dès que le certificat sera valide"
+      : null,
     d.redirect_to_primary ? "redirige vers le domaine principal" : null,
     d.manage_dns ? `DNS géré${provider ? ` (${provider.name})` : ""}` : null,
   ].filter(Boolean);
@@ -149,7 +153,7 @@ function DomainItem({ app, domain: d, canWrite, providers }: { app: Application;
       {d.certificate?.last_error && (
         <p className="text-sm text-fault">
           Dernière tentative : {d.certificate.last_error}
-          {d.certificate.next_attempt_at && <> (nouvel essai le {formatDate(d.certificate.next_attempt_at)})</>}
+          {d.certificate.next_attempt_at && <> (nouvel essai le {formatDateTime(d.certificate.next_attempt_at)})</>}
         </p>
       )}
       {failure && <Alert>{errorMessage(failure.error)}</Alert>}

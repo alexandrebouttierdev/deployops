@@ -75,13 +75,13 @@ la machine à états du pipeline (phase 3).
 
 | Tâche | Vérification |
 |---|---|
-| [ ] ADR génération/validation des fichiers Traefik et mode d'intégration (§26.5, §26.10) | ADR validé |
-| [ ] Écriture atomique de la configuration dynamique, copie de la dernière valide | Tests unitaires |
-| [ ] Domaines multiples par application, domaine principal, conflits | Tests |
-| [ ] Vérification DNS | Tests avec résolveur simulé |
-| [ ] Intégration Cloudflare (zone, enregistrements gérés) | Tests avec doubles HTTP |
-| [ ] Let's Encrypt HTTP-01, DNS-01, wildcard, renouvellement | Environnement de staging Let's Encrypt |
-| [ ] Redirection HTTP → HTTPS | Test d'intégration Traefik |
+| [x] ADR génération/validation des fichiers Traefik et mode d'intégration (§26.5, §26.10) | ADR validé : [ADR-010](../decisions/ADR-010-traefik-integration.md), [ADR-011](../decisions/ADR-011-domains-dns-certificates.md) |
+| [x] Écriture atomique de la configuration dynamique, copie de la dernière valide | Tests unitaires (`internal/infrastructure/traefik`) |
+| [x] Domaines multiples par application, domaine principal, conflits | Tests (cas d'usage, PostgreSQL, API, interface) |
+| [x] Vérification DNS | Tests avec résolveur simulé |
+| [x] Intégration Cloudflare (zone, enregistrements gérés) | Tests avec doubles HTTP |
+| [x] Let's Encrypt HTTP-01, DNS-01, wildcard, renouvellement | `make test-acme` (Pebble) ; procédure staging dans le guide de développement |
+| [x] Redirection HTTP → HTTPS | Test d'intégration Traefik (`make test-docker`) |
 
 ## Phase 5 — DevSecOps
 
