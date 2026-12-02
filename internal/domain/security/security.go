@@ -381,3 +381,34 @@ func Evaluate(p Policy, scans []ScanResult) GateResult {
 func invalid(field, message string) error {
 	return apperror.New(apperror.KindValidation, "Politique de sécurité invalide.", apperror.Detail{Field: field, Message: message})
 }
+
+// StoredScan is the summary of a scanner run kept with a deployment.
+type StoredScan struct {
+	Scanner        Scanner
+	Version        string
+	Status         ScanStatus
+	StartedAt      time.Time
+	FinishedAt     time.Time
+	Counts         Counts
+	FindingsStored int
+	Components     int
+	Error          string
+}
+
+// Gate is the Security Gate outcome kept with a deployment.
+type Gate struct {
+	Status  GateStatus // empty until evaluated
+	Summary string
+	// Policy is the policy applied, nil until evaluated.
+	Policy   *Policy
+	SBOMPath string
+}
+
+// FindingFilter selects stored findings.
+type FindingFilter struct {
+	Severity Severity
+	Scanner  Scanner
+	Category Category
+	Limit    int
+	Offset   int
+}

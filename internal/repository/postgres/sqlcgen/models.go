@@ -99,6 +99,10 @@ type Deployment struct {
 	FinishedAt         *time.Time
 	CancelRequestedAt  *time.Time
 	UpdatedAt          time.Time
+	GateStatus         string
+	GateSummary        string
+	SecurityPolicy     []byte
+	SbomPath           string
 }
 
 type DeploymentLog struct {
@@ -195,6 +199,43 @@ type Repository struct {
 	WebUrl          string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+type SecurityFinding struct {
+	ID           int64
+	DeploymentID uuid.UUID
+	Scanner      string
+	Category     string
+	Severity     string
+	SeverityRank int16
+	RuleID       string
+	Title        string
+	Component    string
+	Version      string
+	FixedVersion string
+	Location     string
+	Reference    string
+	CreatedAt    time.Time
+}
+
+type SecurityPolicy struct {
+	ApplicationID uuid.UUID
+	Policy        []byte
+	UpdatedBy     uuid.NullUUID
+	UpdatedAt     time.Time
+}
+
+type SecurityScan struct {
+	DeploymentID   uuid.UUID
+	Scanner        string
+	Version        string
+	Status         string
+	StartedAt      time.Time
+	FinishedAt     time.Time
+	Counts         []byte
+	FindingsStored int32
+	Components     int32
+	ErrorSummary   string
 }
 
 type Session struct {

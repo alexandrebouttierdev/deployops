@@ -45,3 +45,47 @@ func (r iteratorForInsertDeploymentLogs) Err() error {
 func (q *Queries) InsertDeploymentLogs(ctx context.Context, arg []InsertDeploymentLogsParams) (int64, error) {
 	return q.db.CopyFrom(ctx, []string{"deployment_logs"}, []string{"deployment_id", "seq", "step", "stream", "line", "created_at"}, &iteratorForInsertDeploymentLogs{rows: arg})
 }
+
+// iteratorForInsertSecurityFindings implements pgx.CopyFromSource.
+type iteratorForInsertSecurityFindings struct {
+	rows                 []InsertSecurityFindingsParams
+	skippedFirstNextCall bool
+}
+
+func (r *iteratorForInsertSecurityFindings) Next() bool {
+	if len(r.rows) == 0 {
+		return false
+	}
+	if !r.skippedFirstNextCall {
+		r.skippedFirstNextCall = true
+		return true
+	}
+	r.rows = r.rows[1:]
+	return len(r.rows) > 0
+}
+
+func (r iteratorForInsertSecurityFindings) Values() ([]interface{}, error) {
+	return []interface{}{
+		r.rows[0].DeploymentID,
+		r.rows[0].Scanner,
+		r.rows[0].Category,
+		r.rows[0].Severity,
+		r.rows[0].SeverityRank,
+		r.rows[0].RuleID,
+		r.rows[0].Title,
+		r.rows[0].Component,
+		r.rows[0].Version,
+		r.rows[0].FixedVersion,
+		r.rows[0].Location,
+		r.rows[0].Reference,
+		r.rows[0].CreatedAt,
+	}, nil
+}
+
+func (r iteratorForInsertSecurityFindings) Err() error {
+	return nil
+}
+
+func (q *Queries) InsertSecurityFindings(ctx context.Context, arg []InsertSecurityFindingsParams) (int64, error) {
+	return q.db.CopyFrom(ctx, []string{"security_findings"}, []string{"deployment_id", "scanner", "category", "severity", "severity_rank", "rule_id", "title", "component", "version", "fixed_version", "location", "reference", "created_at"}, &iteratorForInsertSecurityFindings{rows: arg})
+}

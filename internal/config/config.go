@@ -54,6 +54,10 @@ type DeployConfig struct {
 	HealthTimeout    time.Duration
 	ImageRetention   int
 	LogRetention     time.Duration
+	// Security analyses (ADR-012).
+	ScanTimeout   time.Duration
+	ScanCAFile    string
+	SemgrepConfig string
 }
 
 // RoutingConfig configures Traefik, DNS and certificates (ADR-010, ADR-011).
@@ -222,8 +226,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Deploy.HealthTimeout = l.duration("HEALTH_TIMEOUT", time.Minute)
 	cfg.Deploy.ImageRetention = l.int("IMAGE_RETENTION", 5, 1, 100)
 	cfg.Deploy.LogRetention = l.duration("LOG_RETENTION", 90*24*time.Hour)
-	if cfg.Deploy.BuildTimeout+cfg.Deploy.WaitTimeout+cfg.Deploy.Stabilization+cfg.Deploy.HealthTimeout > 40*time.Minute {
-		l.fail("BUILD_TIMEOUT", "build, wait, stabilization and health timeouts must total at most 40m (deployment task limit 45m)")
+	cfg.Deploy.ScanTimeout = l.duration("SCAN_TIMEOUT", 10*time.Minute)
+	cfg.Deploy.ScanCAFile = l.string("SCAN_CA_FILE", "")
+	cfg.Deploy.SemgrepConfig = l.string("SEMGREP_CONFIG", "p/default")
+	if c := cfg.Deploy.SemgrepConfig; strings.ContainsAny(c, " \t\n") || (strings.HasPrefix(c, ".") || strings.HasPrefix(c, "-")) {
+		l.fail("SEMGREP_CONFIG", "expected a registry rule set (p/default) or an absolute path")
+	}
+	if cfg.Deploy.BuildTimeout+cfg.Deploy.ScanTimeout+cfg.Deploy.WaitTimeout+cfg.Deploy.Stabilization+cfg.Deploy.HealthTimeout > 40*time.Minute {
+		l.fail("BUILD_TIMEOUT", "build, scan, wait, stabilization and health timeouts must total at most 40m (deployment task limit 45m)")
 	}
 
 	r := &cfg.Routing
@@ -285,6 +295,8 @@ func (c Config) LogValue() slog.Value {
 		slog.String("buildkit_builder", c.Deploy.Builder),
 		slog.String("build_timeout", c.Deploy.BuildTimeout.String()),
 		slog.Int("image_retention", c.Deploy.ImageRetention),
+		slog.String("scan_timeout", c.Deploy.ScanTimeout.String()),
+		slog.String("semgrep_config", c.Deploy.SemgrepConfig),
 		slog.String("traefik_dir", c.Routing.TraefikDir),
 		slog.String("traefik_container", c.Routing.TraefikContainer),
 		slog.String("acme_directory_url", c.Routing.ACMEDirectoryURL),

@@ -317,6 +317,7 @@ func toDeployment(row sqlcgen.Deployment) deployment.Deployment {
 		SourceDeploymentID: row.SourceDeploymentID.UUID, Branch: row.Branch, CommitSHA: row.CommitSha,
 		CommitMessage: row.CommitMessage, ImageRef: row.ImageRef, ImageDigest: row.ImageDigest, Config: cfg,
 		ComposeFile: row.ComposeFile, ErrorSummary: row.ErrorSummary, QueuedAt: row.QueuedAt,
+		GateStatus: row.GateStatus, GateSummary: row.GateSummary, HasSBOM: row.SbomPath != "",
 		StartedAt: row.StartedAt, FinishedAt: row.FinishedAt, CancelRequestedAt: row.CancelRequestedAt,
 		UpdatedAt: row.UpdatedAt, Steps: []deployment.Step{},
 	}

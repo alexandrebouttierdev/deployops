@@ -3,15 +3,18 @@ package wiring
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"deployops/internal/config"
+	"deployops/internal/domain/security"
 	"deployops/internal/infrastructure/cmdexec"
 	"deployops/internal/infrastructure/docker"
 	"deployops/internal/infrastructure/gitsource"
 	"deployops/internal/infrastructure/httpprobe"
+	"deployops/internal/infrastructure/scanner"
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/envvars"
 	"deployops/internal/usecase/gitconn"
@@ -35,11 +38,25 @@ func Pipeline(cfg config.Config, pool *pgxpool.Pool, gitConnections *gitconn.Ser
 		Queue:        queue,
 		Logger:       logger.With("component", "pipeline"),
 		Routing:      routes,
+		Scanner: scannerAdapter{r: scanner.New(scanner.Options{
+			DockerBin: d.DockerBin, CacheDir: filepath.Join(d.DataDir, "scan-cache"), CAFile: d.ScanCAFile,
+			SemgrepConfig: d.SemgrepConfig,
+		})},
+		Security: postgres.NewSecurity(pool),
 	}, pipeline.Options{
-		DataDir: d.DataDir, BuildTimeout: d.BuildTimeout, BuildConcurrency: d.BuildConcurrency,
+		DataDir: d.DataDir, BuildTimeout: d.BuildTimeout, ScanTimeout: d.ScanTimeout, BuildConcurrency: d.BuildConcurrency,
 		WaitTimeout: d.WaitTimeout, Stabilization: d.Stabilization, HealthTimeout: d.HealthTimeout,
 		ImageRetention: d.ImageRetention, LogRetention: d.LogRetention,
 	})
+}
+
+// scannerAdapter adapts the scanner runner to the pipeline port.
+type scannerAdapter struct{ r *scanner.Runner }
+
+func (a scannerAdapter) Run(ctx context.Context, req pipeline.ScanRequest, log func(string)) ([]security.ScanResult, error) {
+	return a.r.Run(ctx, scanner.Request{
+		SourceDir: req.SourceDir, Dockerfile: req.Dockerfile, ImageID: req.ImageID, WorkDir: req.WorkDir, Scanners: req.Scanners,
+	}, log)
 }
 
 // sources adapts gitsource to the pipeline port.
