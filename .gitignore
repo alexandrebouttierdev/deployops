@@ -27,3 +27,7 @@ coverage.*
 
 # Fichier de spécification déposé à la racine (référence : docs/specification/)
 /deployops-specification-technique-v1.1.md
+
+# Instantanés Redis locaux
+dump.rdb
+*.rdb
