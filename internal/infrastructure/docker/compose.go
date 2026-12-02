@@ -94,7 +94,11 @@ func Render(spec ComposeSpec) ([]byte, error) {
 	w("        max-size: %s", q("10m"))
 	w("        max-file: %s", q("3"))
 	w("    networks:")
-	w("      - default")
+	w("      default:")
+	// Unique alias targeted by Traefik, which is attached to the networks
+	// of several projects that all have an "app" service (ADR-010).
+	w("        aliases:")
+	w("          - %s", q(spec.Project))
 	w("networks:")
 	w("  default:")
 	w("    name: %s", q(spec.Project))

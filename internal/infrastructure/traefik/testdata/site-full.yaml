@@ -1,0 +1,124 @@
+# Généré par DeployOps : ne pas modifier, la réconciliation remplace ce fichier.
+{
+  "http": {
+    "routers": {
+      "d-plain-http": {
+        "entryPoints": [
+          "web"
+        ],
+        "rule": "Host(`legacy.example.org`)",
+        "priority": 100,
+        "service": "dop-shop-production-8080"
+      },
+      "d-primary-http": {
+        "entryPoints": [
+          "web"
+        ],
+        "rule": "Host(`shop.example.com`)",
+        "priority": 100,
+        "middlewares": [
+          "dop-shop-production-redirect-https"
+        ],
+        "service": "noop@internal"
+      },
+      "d-primary-https": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "rule": "Host(`shop.example.com`)",
+        "priority": 100,
+        "service": "dop-shop-production-8080",
+        "tls": {}
+      },
+      "d-wild-http": {
+        "entryPoints": [
+          "web"
+        ],
+        "rule": "HostRegexp(`^[a-zA-Z0-9-]+\\.preview\\.example\\.com$`)",
+        "priority": 50,
+        "service": "dop-shop-production-9000"
+      },
+      "d-wild-https": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "rule": "HostRegexp(`^[a-zA-Z0-9-]+\\.preview\\.example\\.com$`)",
+        "priority": 50,
+        "service": "dop-shop-production-9000",
+        "tls": {}
+      },
+      "d-www-http": {
+        "entryPoints": [
+          "web"
+        ],
+        "rule": "Host(`www.shop.example.com`)",
+        "priority": 100,
+        "middlewares": [
+          "d-www-to-primary"
+        ],
+        "service": "noop@internal"
+      },
+      "d-www-https": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "rule": "Host(`www.shop.example.com`)",
+        "priority": 100,
+        "middlewares": [
+          "d-www-to-primary"
+        ],
+        "service": "noop@internal",
+        "tls": {}
+      }
+    },
+    "services": {
+      "dop-shop-production-8080": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://dop-shop-production:8080"
+            }
+          ],
+          "passHostHeader": true
+        }
+      },
+      "dop-shop-production-9000": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://dop-shop-production:9000"
+            }
+          ],
+          "passHostHeader": true
+        }
+      }
+    },
+    "middlewares": {
+      "d-www-to-primary": {
+        "redirectRegex": {
+          "regex": "^https?://[^/]+(.*)$",
+          "replacement": "https://shop.example.com${1}",
+          "permanent": true
+        }
+      },
+      "dop-shop-production-redirect-https": {
+        "redirectScheme": {
+          "scheme": "https",
+          "permanent": true
+        }
+      }
+    }
+  },
+  "tls": {
+    "certificates": [
+      {
+        "certFile": "/etc/traefik/deployops/certs/d-primary.crt",
+        "keyFile": "/etc/traefik/deployops/certs/d-primary.key"
+      },
+      {
+        "certFile": "/etc/traefik/deployops/certs/d-wild.crt",
+        "keyFile": "/etc/traefik/deployops/certs/d-wild.key"
+      }
+    ]
+  }
+}

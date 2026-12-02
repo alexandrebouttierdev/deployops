@@ -1,0 +1,37 @@
+# Configuration statique de Traefik pour DeployOps (ADR-010).
+# La configuration dynamique est générée par DeployOps dans
+# /etc/traefik/deployops/dynamic : ne pas y écrire à la main.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+  # API en lecture pour DeployOps : jamais publiée hors de la machine.
+  traefik:
+    address: ":8082"
+
+providers:
+  file:
+    directory: /etc/traefik/deployops/dynamic
+    watch: true
+
+api:
+  dashboard: false
+
+ping:
+  entryPoint: traefik
+
+log:
+  level: INFO
+  format: json
+
+accessLog:
+  format: json
+  fields:
+    headers:
+      defaultMode: drop

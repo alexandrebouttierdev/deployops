@@ -57,6 +57,10 @@ dev-logs: ## Suit les logs des services
 builder: ## Crée le démon BuildKit rootless non privilégié et le builder buildx « deployops »
 	./scripts/dev/builder.sh
 
+.PHONY: traefik
+traefik: ## Lance Traefik (configuration générée dans var/traefik, ports 8880/8443 sur 127.0.0.1)
+	./scripts/dev/traefik.sh
+
 ## ---------------------------------------------------------------- Base de données
 
 .PHONY: migrate-up migrate-down migrate-status migrate-create sqlc sqlc-check

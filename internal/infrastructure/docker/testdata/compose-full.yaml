@@ -21,7 +21,9 @@ services:
         max-size: "10m"
         max-file: "3"
     networks:
-      - default
+      default:
+        aliases:
+          - "dop-mon-api-production"
 networks:
   default:
     name: "dop-mon-api-production"

@@ -12,7 +12,9 @@ services:
         max-size: "10m"
         max-file: "3"
     networks:
-      - default
+      default:
+        aliases:
+          - "dop-api-staging"
 networks:
   default:
     name: "dop-api-staging"
