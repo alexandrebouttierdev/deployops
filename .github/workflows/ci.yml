@@ -271,6 +271,27 @@ jobs:
       - name: Installation, sauvegarde et restauration
         run: make test-install
 
+  native:
+    name: Installation native (systemd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image de livraison (source des binaires)
+        run: make image
+
+      # BuildKit rootless (ADR-008).
+      - name: Autoriser les espaces de noms utilisateur
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Le runner est une VM jetable : le test y installe DeployOps comme le
+      # guide (paquets, utilisateur, unités systemd, ports 80/443).
+      - name: Installation, console, sauvegarde, mise à jour, redémarrage
+        run: make test-native
+
   openapi:
     name: Contrat OpenAPI
     runs-on: ubuntu-24.04

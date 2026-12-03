@@ -171,13 +171,13 @@ HADOLINT_IMAGE := hadolint/hadolint:v2.15.1
 TRIVY_IMAGE    := aquasec/trivy:0.76.2
 SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0
 
-.PHONY: image image-lint image-scan test-install
+.PHONY: image image-lint image-scan test-install test-native
 image: ## Construit l'image de livraison (API, Worker, interface web)
 	$(DOCKER) build --build-arg VERSION=$(VERSION) -t $(IMAGE) .
 
 image-lint: ## hadolint (Dockerfile), shellcheck (scripts d'installation et de test), validation du Compose
 	$(DOCKER) run --rm -i $(HADOLINT_IMAGE) < Dockerfile
-	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/browser-e2e-server.sh
+	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/native-install.sh /mnt/scripts/test/browser-e2e-server.sh
 	mkdir -p var/compose-lint && cp deploy/compose/* var/compose-lint/ && cp deploy/compose/env.example var/compose-lint/.env
 	POSTGRES_PASSWORD=lint DEPLOYOPS_REDIS_PASSWORD=lint DOCKER_GID=0 $(DOCKER) compose --project-directory var/compose-lint config -q
 
@@ -187,6 +187,9 @@ image-scan: ## Trivy : vulnérabilités HIGH/CRITICAL corrigeables de l'image (e
 
 test-install: ## Installation Docker Compose de bout en bout avec $(IMAGE) (sauvegarde, restauration et mise à jour comprises)
 	DEPLOYOPS_IMAGE=$(IMAGE) ./scripts/test/compose-install.sh
+
+test-native: ## Installation native systemd de bout en bout (MACHINE JETABLE : root, paquets, /etc, ports 80/443)
+	sudo DEPLOYOPS_NATIVE_TEST=1 DEPLOYOPS_IMAGE=$(IMAGE) ./scripts/test/native-install.sh
 
 ## ---------------------------------------------------------------- Contrat API
 
