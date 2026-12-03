@@ -72,8 +72,8 @@ Les critères ◐ et ✗ sont couverts par la [validation sur VM](#validation-su
 | Critère | Preuve | État |
 |---|---|---|
 | Installation Docker Compose documentée et testée | [docker-compose.md](../installation/docker-compose.md) ; `make test-install` (job « Livraison ») : installation, console HTTPS, connexion | ✔ (VM vierge avec vrai domaine : ✗) |
-| Installation native systemd documentée et testée | [native.md](../installation/native.md) ; unités vérifiées (`systemd-analyze`), commandes testées une à une | ✗ (jamais démarrée sous systemd sur une VM) |
-| Mise à jour et restauration dans les deux modes | Compose : `make test-install` (sauvegarde, perte, restauration, mauvaise clé refusée, mise à jour selon la procédure documentée) ; natif : restauration testée à la main | ◐ (mise à jour native : ✗) |
+| Installation native systemd documentée et testée | [native.md](../installation/native.md) ; `make test-native` (job « Installation native (systemd) ») : guide déroulé sous systemd sur une VM Ubuntu jetable, console via Traefik, git/build/Compose sous le durcissement du Worker | ✔ (redémarrage complet d'un serveur : ✗) |
+| Mise à jour et restauration dans les deux modes | Compose : `make test-install` (sauvegarde, perte, restauration, mauvaise clé refusée, mise à jour) ; natif : `make test-native` (sauvegarde, perte, restauration, mise à jour) | ✔ |
 
 ## Validation sur VM
 
@@ -105,8 +105,9 @@ périodique), ou se force sur une VM de test en augmentant `DEPLOYOPS_ACME_RENEW
 
 ## Bilan
 
-Tous les critères sont implémentés. Les critères ◐ dépendent de services
-externes et sont testés contre des doubles fidèles ou l'autorité de test de
-Let's Encrypt ; il manque surtout l'**exécution réelle sur VM**, en
-particulier l'installation native sous systemd. La première release stable
-attend cette validation.
+Tous les critères sont implémentés. Les deux modes d'installation sont déroulés
+sous systemd ou Docker Compose sur une VM jetable, en CI. Les
+critères ◐ dépendent de services externes (GitHub, Cloudflare, Let's Encrypt
+de production) et sont testés contre des doubles fidèles ou l'autorité de
+test de Let's Encrypt : la [validation sur VM](#validation-sur-vm), avec un
+vrai domaine, les confirme avant la première release stable.

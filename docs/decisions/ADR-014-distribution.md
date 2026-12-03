@@ -155,5 +155,5 @@ sauvegarde, perte simulée, restauration, refus d'une mauvaise clé.
   (Compose) ou dans l'unité Traefik et le fichier d'environnement (natif) en
   cas de conflit.
 - Les unités systemd sont validées (`systemd-analyze verify` et `security`)
-  et leurs commandes testées une à une ; elles n'ont pas encore été démarrées
-  sous systemd sur une VM vierge.
+  et l'installation native est déroulée sous systemd sur la VM jetable d'un
+  runner CI (`make test-native`), mise à jour et restauration comprises.

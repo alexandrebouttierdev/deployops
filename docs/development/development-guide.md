@@ -200,11 +200,18 @@ l'interface (`DEPLOYOPS_WEB_DIR`) et applique les migrations
 ```sh
 make image image-lint image-scan
 make test-install       # installation Compose complète sur 127.0.0.1:18080/18443
+make test-native        # installation native systemd : MACHINE JETABLE uniquement
 ```
 
 `make test-install` utilise le nom de conteneur `deployops-traefik` et le
 sous-réseau `172.31.250.0/24` : arrêtez d'abord le Traefik de développement
 (`docker rm -f deployops-traefik`).
+
+`make test-native` installe réellement DeployOps sur la machine (paquets
+PostgreSQL et Redis, utilisateur `deployops`, `/etc/deployops`, unités
+systemd, ports 80 et 443) en suivant le guide natif : à lancer seulement
+sur une VM jetable. Le script refuse de démarrer sans
+`DEPLOYOPS_NATIVE_TEST=1`, que la cible positionne.
 
 ## Tests navigateur (Playwright)
 
@@ -238,7 +245,7 @@ cd web && pnpm exec playwright test --ui   # mode interactif
 
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute huit jobs sans aucun secret externe :
+`.github/workflows/ci.yml` exécute neuf jobs sans aucun secret externe :
 
 - **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
   des conteneurs de service PostgreSQL et Redis (dont migrations
@@ -259,6 +266,8 @@ cd web && pnpm exec playwright test --ui   # mode interactif
   `make image`, `make image-scan` (Trivy, exceptions dans `.trivyignore`) et
   `make test-install` (installation Compose de bout en bout, sauvegarde,
   restauration et mise à jour comprises, ADR-014).
+- **Installation native (systemd)** : `make image` puis `make test-native`
+  sur la VM jetable du runner (guide natif déroulé sous systemd).
 - **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
   `recommended`, configuration dans `redocly.yaml`).
 

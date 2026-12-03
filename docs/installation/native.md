@@ -38,11 +38,12 @@ sudo install -d /usr/local/share/deployops && sudo cp -r web/dist /usr/local/sha
 Sans Go ni Node sur le serveur :
 
 ```sh
-id="$(docker create deployops:local)"
+id="$(sudo docker create deployops:local)"
+sudo install -d /usr/local/share/deployops
 sudo docker cp "$id:/usr/local/bin/deployops-api" /usr/local/bin/
 sudo docker cp "$id:/usr/local/bin/deployops-worker" /usr/local/bin/
 sudo docker cp "$id:/usr/share/deployops/web" /usr/local/share/deployops/web
-docker rm "$id"
+sudo docker rm "$id"
 ```
 
 ## 3. Utilisateur, configuration, données
@@ -124,11 +125,18 @@ avec `docker compose -p <projet> down`.
 
 ## Ce qui a été testé
 
-Les unités passent `systemd-analyze verify` et `systemd-analyze security`
-(1,3 et 1,7, « OK »). Le schéma réseau a été testé sans systemd avec les
-mêmes commandes : Traefik lancé par la commande de l'unité sur
-`deployops-edge`, API et Worker natifs sous l'UID 10001, console et route
-ACME HTTP-01 servies via Traefik, `X-Forwarded-For` client ignoré. La
-sauvegarde/restauration en mode natif a été testée contre PostgreSQL.
-**L'installation n'a pas encore été déroulée sur une VM vierge sous
-systemd.**
+`make test-native` (job CI « Installation native (systemd) », sur la VM
+Ubuntu 24.04 jetable du runner) déroule ce guide commande par commande,
+binaires extraits de l'image : PostgreSQL et Redis de la distribution,
+utilisateur, unités activées, `create-admin` ; console via Traefik
+(redirection HTTP → HTTPS, HSTS, connexion, `X-Forwarded-For` du client
+ignoré) ; git, build BuildKit et `docker compose up` exécutés avec le
+durcissement exact de `deployops-worker.service` ; sauvegarde, perte,
+restauration ; mise à jour (binaires, unités, redémarrage) sans perte de
+session ni de données ; redémarrage de Docker, après lequel Traefik,
+BuildKit et l'API repartent seuls. Les unités passent aussi
+`systemd-analyze verify` et `systemd-analyze security` (1,3 et 1,7, « OK »).
+
+Restent à constater sur un vrai serveur : un redémarrage complet de la
+machine et l'émission d'un certificat Let's Encrypt de production
+([acceptance-v1.md](../development/acceptance-v1.md#validation-sur-vm)).
