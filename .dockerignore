@@ -10,3 +10,5 @@ web/dist/
 docs/
 **/*_test.go
 **/testdata/
+web/playwright-report/
+web/test-results/

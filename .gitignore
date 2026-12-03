@@ -34,3 +34,7 @@ dump.rdb
 
 # Données locales du Worker (sources de build, projets Compose)
 /var/
+
+# Résultats des tests navigateur (Playwright)
+/web/playwright-report/
+/web/test-results/

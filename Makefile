@@ -140,7 +140,7 @@ create-admin: require-db ## Crée l'administrateur initial : make create-admin e
 
 ## ---------------------------------------------------------------- Frontend
 
-.PHONY: web-install web-dev web-lint web-typecheck web-test web-build
+.PHONY: web-install web-dev web-lint web-typecheck web-test web-build test-browser
 web-install: ## Installe les dépendances frontend (lockfile figé)
 	cd $(WEB_DIR) && $(PNPM) install --frozen-lockfile
 
@@ -159,6 +159,10 @@ web-test: ## Tests Vitest
 web-build: ## Build de production du frontend
 	cd $(WEB_DIR) && $(PNPM) build
 
+test-browser: ## Tests navigateur des parcours critiques (Playwright ; vide la base de test, Redis requis)
+	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }
+	cd $(WEB_DIR) && $(PNPM) exec playwright test
+
 ## ---------------------------------------------------------------- Livraison (ADR-014)
 
 VERSION       ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -171,9 +175,9 @@ SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0
 image: ## Construit l'image de livraison (API, Worker, interface web)
 	$(DOCKER) build --build-arg VERSION=$(VERSION) -t $(IMAGE) .
 
-image-lint: ## hadolint (Dockerfile), shellcheck (scripts d'installation), validation du Compose
+image-lint: ## hadolint (Dockerfile), shellcheck (scripts d'installation et de test), validation du Compose
 	$(DOCKER) run --rm -i $(HADOLINT_IMAGE) < Dockerfile
-	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh
+	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/browser-e2e-server.sh
 	mkdir -p var/compose-lint && cp deploy/compose/* var/compose-lint/ && cp deploy/compose/env.example var/compose-lint/.env
 	POSTGRES_PASSWORD=lint DEPLOYOPS_REDIS_PASSWORD=lint DOCKER_GID=0 $(DOCKER) compose --project-directory var/compose-lint config -q
 

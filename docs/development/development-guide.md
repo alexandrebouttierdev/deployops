@@ -200,21 +200,53 @@ make test-install       # installation Compose complète sur 127.0.0.1:18080/184
 sous-réseau `172.31.250.0/24` : arrêtez d'abord le Traefik de développement
 (`docker rm -f deployops-traefik`).
 
+## Tests navigateur (Playwright)
+
+`make test-browser` déroule les parcours critiques dans Chromium contre
+l'API compilée qui sert l'interface construite (`web/e2e`) : connexion et
+déconnexion, connexion GitHub, création d'une application, variable secrète
+masquée, déploiement mis en file puis annulé, canal webhook et notification
+de test signée, journal d'audit sans valeurs saisies.
+
+```sh
+make test-browser                       # PostgreSQL, Redis, Go, pnpm, psql, openssl
+cd web && pnpm exec playwright test --ui   # mode interactif
+```
+
+- `scripts/test/browser-e2e-server.sh` **vide la base
+  `DEPLOYOPS_TEST_DATABASE_URL`** (Redis : base 14), applique les migrations,
+  crée l'administrateur et lance l'API sur `127.0.0.1:18090`. Aucune variable
+  `DEPLOYOPS_*` du `.env` de développement n'est reprise.
+- Faux GitHub (`127.0.0.1:18766`) et récepteur de webhooks (`:18767`, qui
+  vérifie la signature HMAC) tournent en HTTPS avec un certificat généré à
+  chaque lancement, seule autorité reconnue par l'API (`SSL_CERT_FILE`) :
+  l'API garde les exigences HTTPS de la production. Aucun Worker ne tourne ;
+  les builds réels sont couverts par `make test-e2e`.
+- Une seule connexion pour tous les parcours (`e2e/auth.setup.ts`) : l'API
+  limite les tentatives par compte.
+- Les navigateurs viennent de `pnpm exec playwright install chromium` (version
+  de `@playwright/test`, épinglée dans `web/package.json`). Traces des échecs :
+  `web/test-results/`.
+
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute six jobs sans aucun secret externe :
+`.github/workflows/ci.yml` exécute huit jobs sans aucun secret externe :
 
 - **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
   des conteneurs de service PostgreSQL et Redis (dont migrations
   up → down → up), CLI goose, `sqlc diff`, build des binaires.
 - **Frontend** : installation avec lockfile figé, ESLint, TypeScript, Vitest,
   build.
+- **Parcours navigateur** : `make test-browser` (Playwright, Chromium) sur des
+  conteneurs de service PostgreSQL et Redis.
 - **Pipeline** : `make builder`, puis `make test-docker` (Traefik réel :
   redirection HTTP → HTTPS, certificat servi ; les six scanners sur un
   projet d'exemple) et `make test-e2e` (build d'un dépôt d'exemple, Security
   Gate, déploiement Compose, vérification HTTP, redéploiement par digest,
   build en échec, déploiement bloqué par un secret).
 - **Certificats ACME** : `make test-acme` contre Pebble.
+- **Sécurité du dépôt** : `make security-scan` (govulncheck sur le code
+  atteignable, Gitleaks sur tout l'historique, `pnpm audit`).
 - **Livraison** : `make image-lint` (hadolint, shellcheck, Compose),
   `make image`, `make image-scan` (Trivy, exceptions dans `.trivyignore`) et
   `make test-install` (installation Compose de bout en bout, sauvegarde et
