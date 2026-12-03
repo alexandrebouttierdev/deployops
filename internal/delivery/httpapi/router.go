@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -50,6 +51,9 @@ type Dependencies struct {
 	// TrustedOrigins lists the browser origins, besides the API's own, that
 	// may send state-changing requests.
 	TrustedOrigins []string
+	// Web is the built web interface (index.html and assets/), served for
+	// every path outside the API; nil disables it.
+	Web fs.FS
 	// Now defaults to time.Now.
 	Now func() time.Time
 }
@@ -206,7 +210,14 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.GET("/notification-channels/:id/deliveries", h.deliveries)
 	}
 
+	var web func(*gin.Context) bool
+	if deps.Web != nil {
+		web = webApp(deps.Web)
+	}
 	r.NoRoute(func(c *gin.Context) {
+		if web != nil && web(c) {
+			return
+		}
 		abortWithError(c, http.StatusNotFound, CodeNotFound, "Ressource introuvable.", nil)
 	})
 	r.NoMethod(func(c *gin.Context) {

@@ -33,6 +33,12 @@ Ces contrôles sont rejoués par la CI (job « Sécurité du dépôt »).
    tentatives. Semgrep honore encore `nosemgrep` et `.semgrepignore` (voir
    risques résiduels).
 3. **En-têtes de sécurité et CORS** absents : ajoutés (§18.1).
+4. **Rotation de clé incomplète** : `reencrypt` ignorait les jetons DNS, les
+   clés privées des certificats et des comptes ACME et les secrets de
+   notification ; ils seraient devenus illisibles au retrait de l'ancienne
+   clé. Toutes les colonnes chiffrées sont désormais couvertes (test
+   d'intégration), et `verify-secrets` contrôle la clé avant chaque
+   sauvegarde et après chaque restauration (ADR-014).
 
 ## §18.1 Protection de l'API
 
@@ -102,3 +108,11 @@ Ces contrôles sont rejoués par la CI (job « Sécurité du dépôt »).
    privées, utile pour un Gotify interne). Les redirections ne sont pas
    suivies, HTTPS est exigé hors tests et les erreurs n'exposent ni URL ni
    jeton (ADR-013).
+7. **Image de livraison** : les plugins buildx et Compose de l'image
+   `docker:cli` embarquent deux dépendances vulnérables non atteignables
+   dans l'usage de DeployOps (extraction tar, analyse HTML) ; elles sont
+   listées et justifiées dans `.trivyignore` avec une date de réexamen.
+   Les conteneurs DeployOps tournent sous l'UID 10001, en lecture seule,
+   sans capacité ; l'API n'a ni socket Docker ni accès en écriture aux
+   données. Les archives de sauvegarde ne contiennent pas la clé de
+   chiffrement (ADR-014).

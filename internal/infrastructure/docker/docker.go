@@ -47,6 +47,19 @@ func (c Client) CheckBuilder(ctx context.Context) error {
 	return nil
 }
 
+// EnsureBuilder registers the builder with the remote driver at addr
+// (tcp://buildkitd:1234) unless buildx already knows it: the containerized
+// Worker starts with an empty buildx configuration (ADR-014).
+func (c Client) EnsureBuilder(ctx context.Context, addr string) error {
+	if _, err := c.output(ctx, "buildx", "inspect", c.Builder); err == nil {
+		return nil
+	}
+	if _, err := c.output(ctx, "buildx", "create", "--name", c.Builder, "--driver", "remote", addr); err != nil {
+		return fmt.Errorf("create builder %q: %w", c.Builder, err)
+	}
+	return nil
+}
+
 // Ping verifies that the Docker daemon answers.
 func (c Client) Ping(ctx context.Context) error {
 	_, err := c.output(ctx, "version", "--format", "{{.Server.Version}}")

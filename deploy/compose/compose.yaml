@@ -1,0 +1,185 @@
+# Installation Docker Compose de DeployOps (ADR-014).
+# Copiez ce répertoire dans /opt/deployops, lancez setup.sh, complétez .env,
+# puis suivez docs/installation/docker-compose.md. Ne modifiez pas ce fichier :
+# toute la configuration passe par .env.
+name: deployops
+
+x-deployops: &deployops
+  image: ${DEPLOYOPS_IMAGE:-deployops:local}
+  restart: unless-stopped
+  env_file: .env
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=512m,mode=1777"]
+
+x-deployops-env: &deployops-env
+  DEPLOYOPS_DATABASE_URL: postgres://deployops:${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}@postgres:5432/deployops?sslmode=disable
+  DEPLOYOPS_REDIS_ADDR: redis:6379
+  DEPLOYOPS_DATA_DIR: ${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}
+  DEPLOYOPS_TRAEFIK_CONTAINER: deployops-traefik
+  DEPLOYOPS_TRAEFIK_API_URL: http://deployops-traefik:8082
+  DEPLOYOPS_TRAEFIK_ACME_UPSTREAM: http://deployops-api:8080
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: deployops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: deployops
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U deployops -d deployops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.12.0-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    environment:
+      REDIS_PASSWORD: ${DEPLOYOPS_REDIS_PASSWORD:?définir DEPLOYOPS_REDIS_PASSWORD dans .env}
+      REDISCLI_AUTH: ${DEPLOYOPS_REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Démon de build rootless et non privilégié (ADR-008) : ni socket Docker
+  # ni capacité ajoutée, seulement les options exigées par ses espaces de noms.
+  buildkitd:
+    image: moby/buildkit:v0.35.0-rootless
+    restart: unless-stopped
+    command:
+      - --addr=tcp://0.0.0.0:1234
+      - --oci-worker-no-process-sandbox
+      - --oci-worker-gc
+      - --oci-worker-gc-keepstorage=${BUILDKIT_KEEP_STORAGE_MB:-10000}
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    mem_limit: ${BUILDKIT_MEMORY:-4g}
+    cpus: ${BUILDKIT_CPUS:-2}
+    pids_limit: 4096
+    volumes:
+      - buildkit-cache:/home/user/.local/share/buildkit
+    networks: [build]
+
+  # Proxy public (ADR-010) : configuration dynamique écrite par le Worker,
+  # lue en lecture seule ; même UID que le Worker pour lire les clés 0600.
+  traefik:
+    image: traefik:v3.7.18
+    container_name: deployops-traefik
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    # Répertoires créés par setup.sh (propriétaire 10001) : jamais par Docker.
+    volumes:
+      - ./traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - {type: bind, source: "${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}/traefik/dynamic", target: /etc/traefik/deployops/dynamic, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}/traefik/certs", target: /etc/traefik/deployops/certs, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}/traefik-acme", target: /acme, bind: {create_host_path: false}}
+    networks:
+      edge:
+        ipv4_address: ${EDGE_TRAEFIK_IP:-172.31.250.10}
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  # Migrations du schéma, exécutées avant l'API et le Worker.
+  migrate:
+    <<: *deployops
+    restart: "no"
+    command: ["deployops-api", "migrate"]
+    environment:
+      <<: *deployops-env
+    networks: [internal]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *deployops
+    container_name: deployops-api
+    command: ["deployops-api"]
+    environment:
+      <<: *deployops-env
+      DEPLOYOPS_API_ADDR: 0.0.0.0:8080
+      DEPLOYOPS_API_TRUSTED_PROXIES: ${EDGE_TRAEFIK_IP:-172.31.250.10}
+    volumes:
+      # Rapports de sécurité et SBOM produits par le Worker (lecture seule).
+      - ${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}:${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}:ro
+    ports:
+      # Accès direct depuis la machine (tunnel SSH, diagnostic) ; le public
+      # passe par Traefik.
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    networks: [internal, edge]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  # Le Worker pilote Docker : l'accès au socket équivaut à root sur l'hôte
+  # (ADR-008, revue de sécurité). Le répertoire de données est monté au même
+  # chemin que sur l'hôte, car Docker résout les montages des applications,
+  # des scanners et de Traefik côté hôte.
+  worker:
+    <<: *deployops
+    command: ["deployops-worker"]
+    environment:
+      <<: *deployops-env
+      DEPLOYOPS_BUILDKIT_ADDR: tcp://buildkitd:1234
+      HOME: /tmp
+    group_add: ["${DOCKER_GID:?définir DOCKER_GID dans .env (getent group docker)}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}:${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}
+    networks: [internal, edge, build]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      buildkitd: {condition: service_started}
+      traefik: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+networks:
+  # PostgreSQL et Redis : aucun accès à Internet.
+  internal:
+    internal: true
+  # Traefik, l'API et le Worker. Sous-réseau fixe : l'adresse de Traefik est
+  # le seul proxy de confiance de l'API.
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.31.250.0/24}
+  build:
+
+volumes:
+  postgres-data:
+  redis-data:
+  buildkit-cache:

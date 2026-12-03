@@ -63,7 +63,13 @@ func Routing(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, lo
 	if r.TraefikContainer != "" {
 		networks = traefikNetworks{c: docker.Client{Bin: cfg.Deploy.DockerBin}, container: r.TraefikContainer}
 	}
-	proxy := traefikProxy{store: store, core: traefik.Core{ACMEUpstream: r.ACMEUpstream, API: true}}
+	core := traefik.Core{ACMEUpstream: r.ACMEUpstream, API: true}
+	if r.ConsoleRoute {
+		if u, err := url.Parse(cfg.PublicURL); err == nil {
+			core.Console = u.Hostname()
+		}
+	}
+	proxy := traefikProxy{store: store, core: core}
 	return routing.NewService(postgres.NewDomains(pool), postgres.NewApplications(pool), keys, proxy, networks,
 		logger.With("component", "routing"), nil), nil
 }

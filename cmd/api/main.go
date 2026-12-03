@@ -4,10 +4,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -47,6 +49,8 @@ const usage = `Usage:
                                          (password read from standard input)
   deployops-api generate-encryption-key  print a new random encryption key
   deployops-api reencrypt                re-encrypt secrets with the current key
+  deployops-api migrate [up|status]      apply the database migrations (default up)
+  deployops-api verify-secrets           check that the key decrypts every secret
 `
 
 func main() {
@@ -54,6 +58,10 @@ func main() {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "create-admin":
 		err = runCreateAdmin(os.Args[2:], os.Stdin, os.Stderr)
+	case len(os.Args) > 1 && os.Args[1] == "migrate":
+		err = runMigrate(os.Args[2:], os.Stdout)
+	case len(os.Args) == 2 && os.Args[1] == "verify-secrets":
+		err = runVerifySecrets(os.Stdout)
 	case len(os.Args) == 2 && os.Args[1] == "reencrypt":
 		err = runReencrypt(os.Stdout)
 	case len(os.Args) == 2 && os.Args[1] == "generate-encryption-key":
@@ -150,6 +158,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	var web fs.FS
+	if d := cfg.API.WebDir; d != "" {
+		if _, err := os.Stat(filepath.Join(d, "index.html")); err != nil {
+			return fmt.Errorf("web interface: %w", err)
+		}
+		web = os.DirFS(d)
+	}
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,
 		Probe:          probe.NewHandler(healthSvc, logger),
@@ -174,6 +189,7 @@ func run() error {
 		PublicURL:      cfg.PublicURL,
 		TrustedProxies: cfg.API.TrustedProxies,
 		TrustedOrigins: origins,
+		Web:            web,
 	})
 	if err != nil {
 		return err

@@ -1,0 +1,12 @@
+# Contexte de l'image de livraison : sources uniquement.
+.git
+.env
+.env.*
+!.env.example
+bin/
+var/
+web/node_modules/
+web/dist/
+docs/
+**/*_test.go
+**/testdata/

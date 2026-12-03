@@ -184,9 +184,25 @@ Repasser ensuite à l'annuaire de production (valeur par défaut).
   factice (STARTTLS, TLS implicite, refus de destinataire, certificat non
   reconnu) : `go test ./internal/infrastructure/notify/`.
 
+## Image et installation (ADR-014)
+
+`make image` construit l'image de livraison (`deployops:local`) : interface
+web, `deployops-api` et `deployops-worker`. En production l'API sert
+l'interface (`DEPLOYOPS_WEB_DIR`) et applique les migrations
+(`deployops-api migrate`). Guides : [docs/installation](../installation/README.md).
+
+```sh
+make image image-lint image-scan
+make test-install       # installation Compose complète sur 127.0.0.1:18080/18443
+```
+
+`make test-install` utilise le nom de conteneur `deployops-traefik` et le
+sous-réseau `172.31.250.0/24` : arrêtez d'abord le Traefik de développement
+(`docker rm -f deployops-traefik`).
+
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute cinq jobs sans aucun secret externe :
+`.github/workflows/ci.yml` exécute six jobs sans aucun secret externe :
 
 - **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
   des conteneurs de service PostgreSQL et Redis (dont migrations
@@ -199,6 +215,10 @@ Repasser ensuite à l'annuaire de production (valeur par défaut).
   Gate, déploiement Compose, vérification HTTP, redéploiement par digest,
   build en échec, déploiement bloqué par un secret).
 - **Certificats ACME** : `make test-acme` contre Pebble.
+- **Livraison** : `make image-lint` (hadolint, shellcheck, Compose),
+  `make image`, `make image-scan` (Trivy, exceptions dans `.trivyignore`) et
+  `make test-install` (installation Compose de bout en bout, sauvegarde et
+  restauration comprises, ADR-014).
 - **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
   `recommended`, configuration dans `redocly.yaml`).
 

@@ -1,0 +1,49 @@
+# API et interface web de DeployOps, installation native (ADR-014).
+# Applique les migrations avant chaque démarrage (verrou PostgreSQL).
+[Unit]
+Description=DeployOps API
+Documentation=file:///usr/local/share/doc/deployops/installation/native.md
+Wants=network-online.target
+After=network-online.target postgresql.service redis-server.service deployops-traefik.service
+Requires=deployops-traefik.service
+
+[Service]
+Type=simple
+User=deployops
+Group=deployops
+EnvironmentFile=/etc/deployops/deployops.env
+ExecStartPre=/usr/local/bin/deployops-api migrate
+ExecStart=/usr/local/bin/deployops-api
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# Durcissement : l'API lit le répertoire de données (rapports), n'écrit nulle part.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadOnlyPaths=/var/lib/deployops
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -117,6 +117,11 @@ func run() error {
 	}
 	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, notifier, logger)
 	dockerClient := docker.Client{Bin: cfg.Deploy.DockerBin, Builder: cfg.Deploy.Builder}
+	if a := cfg.Deploy.BuildkitAddr; a != "" {
+		if err := dockerClient.EnsureBuilder(ctx, a); err != nil {
+			logger.Warn("register the BuildKit builder", "error", err)
+		}
+	}
 	if err := dockerClient.CheckBuilder(ctx); err != nil {
 		logger.Warn("BuildKit builder unavailable: builds will fail until it is created (make builder)", "error", err)
 	}

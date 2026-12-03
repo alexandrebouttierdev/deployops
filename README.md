@@ -89,6 +89,13 @@ Détails : [vue d'ensemble](docs/architecture/overview.md) ·
 | Qualité | `go test` (unitaires et intégration), Vitest, Testing Library, ESLint, GitHub Actions |
 | Infrastructure cible | Docker Engine, Docker Compose, Traefik, Cloudflare, Let's Encrypt |
 
+## Installation
+
+Sur un serveur : [Docker Compose](docs/installation/docker-compose.md)
+(recommandé) ou [systemd natif](docs/installation/native.md), puis
+[sauvegardes](docs/installation/backup.md). La section suivante concerne le
+développement.
+
 ## Démarrage rapide
 
 **Prérequis :** Go 1.26, Node.js 22, pnpm, Docker avec Compose, GNU Make.
@@ -157,6 +164,7 @@ docs/                Architecture, ADR, roadmap, spécification
 
 - [Spécification technique](docs/specification/specification-technique.md) — la référence du projet
 - [Décisions d'architecture (ADR)](docs/decisions/)
+- [Installation](docs/installation/README.md) — Docker Compose, systemd, sauvegarde et restauration
 - [Guide de développement](docs/development/development-guide.md) — conventions, base de données, tests
 - [Roadmap](docs/development/roadmap.md) — phases et critères de vérification
 - [Contrat OpenAPI](api/openapi.yaml)

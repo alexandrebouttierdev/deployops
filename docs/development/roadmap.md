@@ -102,8 +102,8 @@ la machine à états du pipeline (phase 3).
 | [x] Métriques techniques minimales | Test des endpoints (`/metrics` API et Worker, jeton Bearer) |
 | [x] Durcissement de sécurité (en-têtes, CORS, revue) | [Revue de sécurité](../security/security-review.md) |
 | [ ] Tests end-to-end des parcours critiques | Pipeline E2E verte |
-| [ ] Images de livraison épinglées, scans du dépôt en CI | CI |
-| [ ] Installation Docker Compose documentée et testée | Installation sur VM vierge |
-| [ ] Installation native systemd documentée et testée | Installation sur VM vierge |
-| [ ] Sauvegarde/restauration (base + clé de chiffrement) testée | Restauration testée |
+| [x] Images de livraison épinglées, scans du dépôt en CI | Job CI « Livraison » : hadolint, Trivy, test d'installation ; [ADR-014](../decisions/ADR-014-distribution.md) |
+| [x] Installation Docker Compose documentée et testée | `make test-install` (CI) ; VM vierge avec vrai domaine : à faire avant la release |
+| [ ] Installation native systemd documentée et testée | Documentée, unités vérifiées, réseau testé sans systemd ; VM vierge à faire |
+| [x] Sauvegarde/restauration (base + clé de chiffrement) testée | Restauration testée (Compose en CI, natif à la main) ; [backup.md](../installation/backup.md) |
 | [ ] Première release stable | Critères §25 cochés |

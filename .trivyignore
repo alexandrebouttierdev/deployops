@@ -1,0 +1,15 @@
+# Exceptions de `make image-scan` (Trivy, image de livraison, ADR-014).
+# Chaque entrée : composant tiers concerné, raison, date de réexamen. À
+# retirer dès qu'une étiquette docker:*-cli embarque la version corrigée.
+
+# docker-buildx (github.com/moby/go-archive v0.2.0) : écriture de fichier
+# arbitraire via un lien lors de l'EXTRACTION d'une archive tar. DeployOps
+# n'extrait aucune archive avec buildx : il construit avec --load (l'image est
+# transmise au démon Docker) et n'utilise jamais les sorties local/tar.
+# Réexamen : 2027-01-15.
+CVE-2026-17106
+
+# docker-compose (golang.org/x/net v0.60.0) : déni de service sur du HTML
+# forgé. Compose n'analyse aucun HTML ; il ne lit que les fichiers Compose
+# générés par DeployOps. Réexamen : 2027-01-15.
+CVE-2026-78661

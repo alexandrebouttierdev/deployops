@@ -47,8 +47,11 @@ type Config struct {
 
 // DeployConfig configures builds and deployments (ADR-008, ADR-009).
 type DeployConfig struct {
-	DataDir          string
-	Builder          string
+	DataDir string
+	Builder string
+	// BuildkitAddr, when set, registers Builder with the buildx remote
+	// driver at this address on Worker start (ADR-014).
+	BuildkitAddr     string
 	DockerBin        string
 	GitBin           string
 	BuildTimeout     time.Duration
@@ -79,6 +82,9 @@ type RoutingConfig struct {
 	TraefikAPIURL string
 	// ACMEUpstream is the DeployOps API as seen by Traefik (HTTP-01).
 	ACMEUpstream string
+	// ConsoleRoute routes the host of PublicURL to ACMEUpstream through
+	// Traefik, with a certificate from its "console" resolver (ADR-014).
+	ConsoleRoute bool
 	// PublicAddrs are the addresses domains must resolve to.
 	PublicAddrs []netip.Addr
 	// DNSResolver is an optional resolver address (host:port).
@@ -176,6 +182,9 @@ type APIConfig struct {
 	// TrustedOrigins lists extra browser origins allowed to send state
 	// changing requests (CSRF protection, ADR-004).
 	TrustedOrigins []string
+	// WebDir is the built web interface served outside /api (ADR-014);
+	// empty disables it (development uses the Vite server).
+	WebDir string
 }
 
 type DatabaseConfig struct {
@@ -227,6 +236,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.API.ShutdownTimeout = l.duration("API_SHUTDOWN_TIMEOUT", 15*time.Second)
 	cfg.API.TrustedProxies = l.prefixes("API_TRUSTED_PROXIES")
 	cfg.API.TrustedOrigins = l.origins("API_TRUSTED_ORIGINS")
+	cfg.API.WebDir = l.string("WEB_DIR", "")
+	if d := cfg.API.WebDir; d != "" && !strings.HasPrefix(d, "/") {
+		l.fail("WEB_DIR", "must be an absolute path")
+	}
 	cfg.PublicURL = l.publicURL("PUBLIC_URL")
 	cfg.MetricsToken = l.secret("METRICS_TOKEN", false)
 	if t := cfg.MetricsToken.Reveal(); t != "" && len(t) < 16 {
@@ -256,6 +269,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 
 	cfg.Deploy.DataDir = l.string("DATA_DIR", "/var/lib/deployops")
 	cfg.Deploy.Builder = l.string("BUILDKIT_BUILDER", "deployops")
+	cfg.Deploy.BuildkitAddr = l.string("BUILDKIT_ADDR", "")
+	if a := cfg.Deploy.BuildkitAddr; a != "" && !strings.HasPrefix(a, "tcp://") && !strings.HasPrefix(a, "unix://") {
+		l.fail("BUILDKIT_ADDR", "expected tcp://host:port or unix:///path")
+	}
 	cfg.Deploy.DockerBin = l.string("DOCKER_BIN", "docker")
 	cfg.Deploy.GitBin = l.string("GIT_BIN", "git")
 	cfg.Deploy.BuildTimeout = l.duration("BUILD_TIMEOUT", 20*time.Minute)
@@ -282,6 +299,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	r.TraefikContainer = l.string("TRAEFIK_CONTAINER", "deployops-traefik")
 	r.TraefikAPIURL = l.httpURL("TRAEFIK_API_URL")
 	r.ACMEUpstream = l.httpURL("TRAEFIK_ACME_UPSTREAM")
+	r.ConsoleRoute = l.bool("TRAEFIK_CONSOLE_ROUTE", false)
+	if r.ConsoleRoute && (r.ACMEUpstream == "" || !strings.HasPrefix(cfg.PublicURL, "https://")) {
+		l.fail("TRAEFIK_CONSOLE_ROUTE", "requires an https PUBLIC_URL and TRAEFIK_ACME_UPSTREAM")
+	}
 	r.PublicAddrs = append(l.ips("PUBLIC_IPV4", true), l.ips("PUBLIC_IPV6", false)...)
 	r.DNSResolver = l.string("DNS_RESOLVER", "")
 	if r.DNSResolver != "" {
@@ -347,6 +368,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("log_format", string(c.Log.Format)),
 		slog.String("api_addr", c.API.Addr),
 		slog.Any("api_trusted_proxies", c.API.TrustedProxies),
+		slog.String("web_dir", c.API.WebDir),
 		slog.Any("api_trusted_origins", c.API.TrustedOrigins),
 		slog.String("public_url", c.PublicURL),
 		slog.String("session_ttl", c.Auth.SessionTTL.String()),
@@ -362,6 +384,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("semgrep_config", c.Deploy.SemgrepConfig),
 		slog.String("traefik_dir", c.Routing.TraefikDir),
 		slog.String("traefik_container", c.Routing.TraefikContainer),
+		slog.Bool("traefik_console_route", c.Routing.ConsoleRoute),
 		slog.String("acme_directory_url", c.Routing.ACMEDirectoryURL),
 		slog.String("smtp_host", c.Notifications.SMTP.Host),
 		slog.String("smtp_tls", c.Notifications.SMTP.TLS),

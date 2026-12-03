@@ -124,6 +124,10 @@ func validateRouter(name string, r Router, h *HTTPConfig) error {
 	if (r.TLS != nil) != (ep == EntryPointWebSecure) {
 		return fmt.Errorf("router %s: TLS must be set exactly on %s", name, EntryPointWebSecure)
 	}
+	if r.TLS != nil && r.TLS.CertResolver != "" &&
+		(r.TLS.CertResolver != ConsoleResolver || name != consoleHTTPS || r.Service != "deployops-api") {
+		return fmt.Errorf("router %s: unexpected certificate resolver", name)
+	}
 	if err := validateRule(r.Rule, ep); err != nil {
 		return fmt.Errorf("router %s: %w", name, err)
 	}

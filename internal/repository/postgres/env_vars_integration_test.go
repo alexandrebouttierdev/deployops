@@ -89,6 +89,7 @@ func TestEnvVarsRepository(t *testing.T) {
 // secret variables.
 func TestKeyRotationEndToEnd(t *testing.T) {
 	ctx, apps, conns, connID := appFixture(t)
+	clearUnownedSecrets(t)
 	keyA, keyB := testKey(t), testKey(t)
 	ringA, _ := encryption.NewKeyring(keyA)
 

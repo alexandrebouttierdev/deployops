@@ -78,3 +78,25 @@ func Reencrypt(ctx context.Context, store Store, keys Keyring) (Report, error) {
 	}
 	return rep, errors.Join(errs...)
 }
+
+// Verify decrypts every stored value without writing anything: after a
+// restore it proves that the configured keys match the database. Report
+// counts the values (Total) and those that could not be decrypted (Failed).
+func Verify(ctx context.Context, store Store, keys Keyring) (Report, error) {
+	values, err := store.ListEncrypted(ctx)
+	if err != nil {
+		return Report{}, err
+	}
+	var rep Report
+	var errs []error
+	for _, v := range values {
+		rep.Total++
+		plain, err := keys.Decrypt(v.Ciphertext, v.Context)
+		clear(plain)
+		if err != nil {
+			rep.Failed++
+			errs = append(errs, fmt.Errorf("%s %s: %w", v.Kind, v.ID, err))
+		}
+	}
+	return rep, errors.Join(errs...)
+}
