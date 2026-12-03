@@ -185,7 +185,7 @@ image-scan: ## Trivy : vulnérabilités HIGH/CRITICAL corrigeables de l'image (e
 	$(DOCKER) run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$(CURDIR)/.trivyignore:/.trivyignore:ro" $(TRIVY_IMAGE) image \
 		--scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /.trivyignore --exit-code 1 --no-progress $(IMAGE)
 
-test-install: ## Installation Docker Compose de bout en bout avec $(IMAGE) (sauvegarde et restauration comprises)
+test-install: ## Installation Docker Compose de bout en bout avec $(IMAGE) (sauvegarde, restauration et mise à jour comprises)
 	DEPLOYOPS_IMAGE=$(IMAGE) ./scripts/test/compose-install.sh
 
 ## ---------------------------------------------------------------- Contrat API

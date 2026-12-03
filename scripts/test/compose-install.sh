@@ -3,7 +3,8 @@
 # DEPLOYOPS_IMAGE (défaut deployops:local, `make image`) :
 #   setup.sh → docker compose up → console via Traefik (HTTPS, redirection,
 #   en-têtes) → create-admin → connexion → secret chiffré → sauvegarde →
-#   perte simulée → restauration → vérification → mauvaise clé refusée.
+#   perte simulée → restauration → vérification → mauvaise clé refusée →
+#   mise à jour selon la procédure documentée (nouvelle étiquette d'image).
 # Ports 18080/18443/18081 sur 127.0.0.1 ; tout est supprimé à la fin.
 # Requiert root (ou sudo) pour le répertoire de données (UID 10001).
 set -euo pipefail
@@ -14,6 +15,9 @@ IMAGE="${DEPLOYOPS_IMAGE:-deployops:local}"
 # développement (exportées par le Makefile) fausseraient l'installation.
 while read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(DEPLOYOPS_|POSTGRES_|DOCKER_GID$|BUILDKIT_|EDGE_|HTTPS?_PORT$|API_PORT$)')
 HOST=deployops.test
+# Une « nouvelle version » : la même image sous une autre étiquette suffit à
+# recréer les conteneurs et à rejouer les migrations.
+NEXT_IMAGE="deployops:update-test-$$"
 SUDO=""
 [[ "$(id -u)" == 0 ]] || SUDO=sudo
 
@@ -29,6 +33,7 @@ cleanup() {
     (cd "$INSTALL" && docker compose ps -a && docker compose logs --tail 40) >&2 || true
   fi
   (cd "$INSTALL" 2>/dev/null && docker compose down --volumes --remove-orphans >/dev/null 2>&1) || true
+  docker image rm "$NEXT_IMAGE" >/dev/null 2>&1 || true
   $SUDO rm -rf "$WORK"
   exit "$status"
 }
@@ -107,6 +112,24 @@ if $SUDO "$INSTALL/backup.sh" restore "$archive" 2> "$WORK/wrong-key.log"; then
 fi
 grep -q "ne déchiffre pas les secrets" "$WORK/wrong-key.log" || fail "message d'erreur attendu : $(tail -3 "$WORK/wrong-key.log")"
 cp "$WORK/env.good" "$INSTALL/.env"
+
+step "Mise à jour (docs/installation/docker-compose.md)"
+docker tag "$IMAGE" "$NEXT_IMAGE"
+$SUDO "$INSTALL/backup.sh" backup "$WORK/backups" >/dev/null
+sed -i "s|^DEPLOYOPS_IMAGE=.*|DEPLOYOPS_IMAGE=$NEXT_IMAGE|" "$INSTALL/.env"
+$SUDO "$INSTALL/setup.sh"
+$SUDO chown "$(id -u):$(id -g)" "$INSTALL/.env"
+[[ "$(sed -n 's/^DEPLOYOPS_ENCRYPTION_KEY=//p' "$INSTALL/.env")" == "$key" ]] || fail "setup.sh a changé la clé de chiffrement"
+(cd "$INSTALL" && docker compose up -d --wait)
+for svc in api worker; do
+  [[ "$(cd "$INSTALL" && docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q "$svc")")" == "$NEXT_IMAGE" ]] ||
+    fail "$svc n'utilise pas la nouvelle image"
+done
+[[ "$(cd "$INSTALL" && docker inspect -f '{{.Config.Image}} {{.State.ExitCode}}' "$(docker compose ps -a -q migrate)")" == "$NEXT_IMAGE 0" ]] ||
+  fail "migrations non rejouées avec la nouvelle image"
+[[ "$(web -o /dev/null -w '%{http_code}' "https://$HOST:18443/api/v1/auth/me")" == 200 ]] || fail "session perdue après la mise à jour"
+web "https://$HOST:18443/api/v1/notification-channels" | grep -q "\"id\":\"$id\".*\"has_secret\":true" ||
+  fail "données perdues après la mise à jour"
 
 echo
 echo "Installation Docker Compose : OK"

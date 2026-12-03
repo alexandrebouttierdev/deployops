@@ -257,8 +257,8 @@ cd web && pnpm exec playwright test --ui   # mode interactif
   atteignable, Gitleaks sur tout l'historique, `pnpm audit`).
 - **Livraison** : `make image-lint` (hadolint, shellcheck, Compose),
   `make image`, `make image-scan` (Trivy, exceptions dans `.trivyignore`) et
-  `make test-install` (installation Compose de bout en bout, sauvegarde et
-  restauration comprises, ADR-014).
+  `make test-install` (installation Compose de bout en bout, sauvegarde,
+  restauration et mise à jour comprises, ADR-014).
 - **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
   `recommended`, configuration dans `redocly.yaml`).
 
