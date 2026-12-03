@@ -15,6 +15,7 @@ import (
 
 	"deployops/internal/domain/route"
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/metrics"
 	"deployops/internal/usecase/dnsproviders"
 	"deployops/internal/usecase/pipeline"
 )
@@ -258,4 +259,23 @@ func Periodic() []queue.Periodic {
 			asynq.Unique(50 * time.Minute),
 		},
 	}}
+}
+
+// Instrument records the duration and outcome of every task (§17).
+func Instrument(reg *metrics.Registry) asynq.MiddlewareFunc {
+	processed := reg.Counter("deployops_tasks_processed_total", "Worker tasks by type and result.")
+	duration := reg.Histogram("deployops_task_duration_seconds", "Worker task duration by type.", metrics.DefaultBuckets)
+	return func(next asynq.Handler) asynq.Handler {
+		return asynq.HandlerFunc(func(ctx context.Context, t *asynq.Task) error {
+			start := time.Now()
+			err := next.ProcessTask(ctx, t)
+			result := "success"
+			if err != nil {
+				result = "failure"
+			}
+			processed.Inc(metrics.Labels("type", t.Type(), "result", result))
+			duration.Observe(metrics.Labels("type", t.Type()), time.Since(start).Seconds())
+			return err
+		})
+	}
 }

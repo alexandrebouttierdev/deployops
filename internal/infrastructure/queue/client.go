@@ -164,3 +164,18 @@ func (c *Client) EnqueueDNSCleanup(ctx context.Context) error {
 	}
 	return nil
 }
+
+// QueueSizes reports, per queue and state, the number of tasks waiting
+// (pending, scheduled, retry) or running (active). Unknown queues (no task
+// yet) are reported as empty.
+func (c *Client) QueueSizes() map[string]map[string]int {
+	out := map[string]map[string]int{}
+	for _, q := range []string{QueueCritical, QueueDefault, QueueLow} {
+		sizes := map[string]int{"pending": 0, "active": 0, "scheduled": 0, "retry": 0}
+		if info, err := c.i.GetQueueInfo(q); err == nil {
+			sizes["pending"], sizes["active"], sizes["scheduled"], sizes["retry"] = info.Pending, info.Active, info.Scheduled, info.Retry
+		}
+		out[q] = sizes
+	}
+	return out
+}

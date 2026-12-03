@@ -5,12 +5,14 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/metrics"
 	"deployops/internal/usecase/pipeline"
 )
 
@@ -107,5 +109,28 @@ func TestDeploymentRunHandler(t *testing.T) {
 	id := uuid.New()
 	if err := mux.ProcessTask(context.Background(), asynq.NewTask(queue.TypeDeploymentRun, []byte(id.String()))); err != nil || len(d.ran) != 1 || d.ran[0] != id {
 		t.Fatalf("run = %v, %v", err, d.ran)
+	}
+}
+
+func TestInstrument(t *testing.T) {
+	reg := metrics.NewRegistry()
+	h := Instrument(reg)(asynq.HandlerFunc(func(_ context.Context, t *asynq.Task) error {
+		if string(t.Payload()) == "fail" {
+			return errors.New("boom")
+		}
+		return nil
+	}))
+	_ = h.ProcessTask(context.Background(), asynq.NewTask("deployment:run", nil))
+	_ = h.ProcessTask(context.Background(), asynq.NewTask("deployment:run", []byte("fail")))
+	var b strings.Builder
+	_ = reg.Write(&b)
+	for _, want := range []string{
+		`deployops_tasks_processed_total{type="deployment:run",result="success"} 1`,
+		`deployops_tasks_processed_total{type="deployment:run",result="failure"} 1`,
+		`deployops_task_duration_seconds_count{type="deployment:run"} 2`,
+	} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, b.String())
+		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"deployops/internal/delivery/probe"
+	"deployops/internal/metrics"
 )
 
 // Dependencies are the collaborators required to build the router.
@@ -30,6 +31,10 @@ type Dependencies struct {
 	Domains        DomainService
 	DNSProviders   DNSProviderService
 	Security       SecurityService
+	// Metrics, when set, records request counts and latencies; MetricsToken
+	// protects GET /metrics (empty: disabled).
+	Metrics      *metrics.Registry
+	MetricsToken string
 	// Audit records sensitive actions; AuditLog lists them.
 	Audit    AuditRecorder
 	AuditLog AuditService
@@ -77,6 +82,11 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 
 	if deps.Audit != nil {
 		r.Use(auditTrail(deps.Audit, deps.Logger, deps.Now))
+	}
+
+	if deps.Metrics != nil {
+		r.Use(requestMetrics(deps.Metrics))
+		r.GET("/metrics", gin.WrapH(metrics.Handler(deps.Metrics, deps.MetricsToken)))
 	}
 
 	r.GET("/health", gin.WrapF(deps.Probe.Liveness))

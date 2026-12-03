@@ -36,6 +36,8 @@ type Config struct {
 	Git        GitConfig
 	Deploy     DeployConfig
 	Routing    RoutingConfig
+	// MetricsToken protects /metrics (API and Worker); empty disables it.
+	MetricsToken Secret
 	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
 	// empty when unknown. It is trusted as a browser origin.
 	PublicURL string
@@ -195,6 +197,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.API.TrustedProxies = l.prefixes("API_TRUSTED_PROXIES")
 	cfg.API.TrustedOrigins = l.origins("API_TRUSTED_ORIGINS")
 	cfg.PublicURL = l.publicURL("PUBLIC_URL")
+	cfg.MetricsToken = l.secret("METRICS_TOKEN", false)
+	if t := cfg.MetricsToken.Reveal(); t != "" && len(t) < 16 {
+		l.fail("METRICS_TOKEN", "must be at least 16 characters")
+	}
 
 	cfg.Health.CheckTimeout = l.duration("HEALTH_CHECK_TIMEOUT", 2*time.Second)
 

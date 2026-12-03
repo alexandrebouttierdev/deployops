@@ -21,6 +21,7 @@ import (
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/infrastructure/ratelimit"
 	"deployops/internal/logging"
+	"deployops/internal/metrics"
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/auditlog"
 	"deployops/internal/usecase/auth"
@@ -162,6 +163,8 @@ func run() error {
 		DNSProviders:   wiring.DNSProviders(cfg, pool, keys, logger),
 		Challenges:     challenges,
 		Audit:          postgres.NewAudit(pool),
+		Metrics:        metrics.NewRegistry(),
+		MetricsToken:   cfg.MetricsToken.Reveal(),
 		AuditLog:       auditlog.NewService(postgres.NewAudit(pool), cfg.Deploy.AuditRetention, nil),
 		Security: scans.NewService(postgres.NewSecurity(pool), postgres.NewApplications(pool), postgres.NewDeployments(pool),
 			cfg.Deploy.DataDir, nil),

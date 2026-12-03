@@ -20,6 +20,7 @@ import (
 	"deployops/internal/infrastructure/docker"
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/logging"
+	"deployops/internal/metrics"
 	"deployops/internal/repository/postgres"
 	"deployops/internal/usecase/auditlog"
 	"deployops/internal/usecase/auth"
@@ -74,9 +75,10 @@ func run() error {
 		queue.Checker{Client: rdb},
 		wiring.DockerChecker{Client: docker.Client{Bin: cfg.Deploy.DockerBin}},
 	)
+	reg := metrics.NewRegistry()
 	probeSrv := &http.Server{
 		Addr:              cfg.Worker.HealthAddr,
-		Handler:           probe.NewHandler(healthSvc, logger).Routes(),
+		Handler:           probe.NewHandler(healthSvc, logger).Routes(metrics.Handler(reg, cfg.MetricsToken.Reveal())),
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
@@ -134,6 +136,16 @@ func run() error {
 	if err := routes.Reconcile(ctx); err != nil {
 		logger.Warn("initial routing reconciliation incomplete", "error", err)
 	}
+	mux.Use(tasks.Instrument(reg))
+	reg.Gauge("deployops_tasks_queued", "Worker tasks by queue and state (pending, active, scheduled, retry).", func() map[string]float64 {
+		out := map[string]float64{}
+		for q, states := range taskClient.QueueSizes() {
+			for state, n := range states {
+				out[metrics.Labels("queue", q, "state", state)] = float64(n)
+			}
+		}
+		return out
+	})
 	if err := taskSrv.Start(mux); err != nil {
 		return fmt.Errorf("start task server: %w", err)
 	}

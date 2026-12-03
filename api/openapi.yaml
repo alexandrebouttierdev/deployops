@@ -1622,6 +1622,29 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /metrics:
+    get:
+      tags: [probes]
+      operationId: getMetrics
+      summary: Métriques techniques (format Prometheus)
+      description: |
+        Désactivé (404) tant que `DEPLOYOPS_METRICS_TOKEN` n'est pas défini.
+        Requêtes et latences HTTP par route, côté API ; durées, résultats
+        et files d'attente des tâches sur le serveur de sondes du Worker
+        (`DEPLOYOPS_WORKER_HEALTH_ADDR`).
+      security:
+        - metricsToken: []
+      responses:
+        "200":
+          description: Métriques au format texte Prometheus 0.0.4
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          description: Jeton absent ou incorrect
+        "404":
+          description: Métriques désactivées
 components:
   parameters:
     EnvironmentName:
@@ -1654,6 +1677,10 @@ components:
         maximum: 100
         default: 30
   securitySchemes:
+    metricsToken:
+      type: http
+      scheme: bearer
+      description: Jeton `DEPLOYOPS_METRICS_TOKEN` (collecte des métriques).
     sessionCookie:
       type: apiKey
       in: cookie

@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"deployops/internal/logging"
+	"deployops/internal/metrics"
 )
 
 // RequestIDHeader carries the correlation identifier in requests and responses.
@@ -44,7 +46,7 @@ func accessLog(logger *slog.Logger) gin.HandlerFunc {
 		switch status := c.Writer.Status(); {
 		case status >= http.StatusInternalServerError:
 			level = slog.LevelError
-		case c.Request.URL.Path == "/health" || c.Request.URL.Path == "/ready":
+		case c.Request.URL.Path == "/health" || c.Request.URL.Path == "/ready" || c.Request.URL.Path == "/metrics":
 			level = slog.LevelDebug
 		}
 		logger.Log(c.Request.Context(), level, "http request",
@@ -67,4 +69,21 @@ func recovery(logger *slog.Logger) gin.HandlerFunc {
 		)
 		abortWithError(c, http.StatusInternalServerError, CodeInternal, internalErrorMessage, nil)
 	})
+}
+
+// requestMetrics counts requests and observes their latency per route
+// template (bounded cardinality: unknown paths share one label).
+func requestMetrics(reg *metrics.Registry) gin.HandlerFunc {
+	requests := reg.Counter("deployops_http_requests_total", "HTTP requests by method, route and status.")
+	latency := reg.Histogram("deployops_http_request_duration_seconds", "HTTP request latency by method and route.", metrics.DefaultBuckets)
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		route := c.FullPath()
+		if route == "" {
+			route = "unmatched"
+		}
+		requests.Inc(metrics.Labels("method", c.Request.Method, "route", route, "status", strconv.Itoa(c.Writer.Status())))
+		latency.Observe(metrics.Labels("method", c.Request.Method, "route", route), time.Since(start).Seconds())
+	}
 }
