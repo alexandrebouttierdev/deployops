@@ -61,7 +61,9 @@ antérieure), vérification que la clé configurée déchiffre tous les secrets
 restaurés, redémarrage.
 
 Si la clé ne correspond pas, la restauration s'arrête avec l'identifiant de
-clé attendu : renseignez la bonne clé (ou ajoutez-la à
+clé attendu. La base et les fichiers sont alors déjà ceux de l'archive, et
+l'API et le Worker restent arrêtés pour ne pas servir des secrets illisibles :
+renseignez la bonne clé (ou ajoutez-la à
 `DEPLOYOPS_ENCRYPTION_PREVIOUS_KEYS`), puis relancez la restauration.
 
 Après restauration sur une machine neuve, redéployez les applications depuis
@@ -83,6 +85,8 @@ la console : leurs images et conteneurs ne font pas partie de la sauvegarde.
 
 `make test-install` (CI) : sauvegarde, absence de la clé dans l'archive,
 suppression d'un canal à secret, restauration, présence du canal et lisibilité
-du secret, refus avec une mauvaise clé. À la main : archive corrompue refusée
+du secret, refus avec une mauvaise clé puis restauration relancée avec la
+bonne, mise à jour vers une nouvelle image (clé, session et données
+conservées). À la main : archive corrompue refusée
 avant tout arrêt, installation neuve sans rapports, mode natif contre
 PostgreSQL (arrêt et redémarrage systemd simulés).

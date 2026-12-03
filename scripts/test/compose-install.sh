@@ -112,8 +112,14 @@ if $SUDO "$INSTALL/backup.sh" restore "$archive" 2> "$WORK/wrong-key.log"; then
 fi
 grep -q "ne déchiffre pas les secrets" "$WORK/wrong-key.log" || fail "message d'erreur attendu : $(tail -3 "$WORK/wrong-key.log")"
 cp "$WORK/env.good" "$INSTALL/.env"
+# La base est déjà celle de l'archive ; avec la bonne clé, la restauration
+# relancée aboutit et redémarre l'API et le Worker.
+$SUDO "$INSTALL/backup.sh" restore "$archive"
 
 step "Mise à jour (docs/installation/docker-compose.md)"
+[[ "$(web -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"correct horse battery staple"}' "https://$HOST:18443/api/v1/auth/login")" == 200 ]] ||
+  fail "connexion avant la mise à jour"
 docker tag "$IMAGE" "$NEXT_IMAGE"
 $SUDO "$INSTALL/backup.sh" backup "$WORK/backups" >/dev/null
 sed -i "s|^DEPLOYOPS_IMAGE=.*|DEPLOYOPS_IMAGE=$NEXT_IMAGE|" "$INSTALL/.env"
