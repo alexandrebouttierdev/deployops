@@ -28,6 +28,12 @@ export const OUTCOME_LABELS: Record<AuditEntry["outcome"], string> = {
 export const ACTION_LABELS: Record<string, string> = {
   "auth.login": "Connexion",
   "auth.logout": "Déconnexion",
+  "auth.password_change": "Mot de passe changé",
+  "auth.password_set": "Mot de passe choisi avec un lien",
+  "user.create": "Utilisateur invité",
+  "user.update": "Accès d'un utilisateur modifié",
+  "user.delete": "Utilisateur supprimé",
+  "user.password_link": "Lien de mot de passe créé",
   "git_connection.create": "Connexion Git ajoutée",
   "git_connection.update": "Connexion Git renommée",
   "git_connection.delete": "Connexion Git supprimée",
@@ -63,6 +69,7 @@ export const ACTION_LABELS: Record<string, string> = {
 export const ACTION_FILTERS: { value: string; label: string }[] = [
   { value: "", label: "Toutes les actions" },
   { value: "auth", label: "Connexions" },
+  { value: "user", label: "Utilisateurs" },
   { value: "application", label: "Applications" },
   { value: "environment", label: "Environnements" },
   { value: "variable", label: "Variables" },

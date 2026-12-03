@@ -45,22 +45,75 @@ func ParseRole(s string) (Role, error) {
 	return r, nil
 }
 
-// User is an account able to sign in. The password hash is deliberately not
-// part of the entity: it only travels between the store and the hasher.
+// User is an account. The password hash is deliberately not part of the
+// entity: it only travels between the store and the hasher.
 type User struct {
-	ID        uuid.UUID
-	Email     string
-	Role      Role
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID    uuid.UUID
+	Email string
+	Role  Role
+	// Activated is false until an invited user chooses a password.
+	Activated bool
+	// DisabledAt is set while an administrator has disabled the account.
+	DisabledAt *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
+
+// CanSignIn reports whether the account may open a session.
+func (u User) CanSignIn() bool { return u.Activated && u.DisabledAt == nil }
 
 // Errors reported by user stores.
 var (
 	ErrNotFound            = errors.New("user not found")
 	ErrEmailTaken          = errors.New("email already used")
 	ErrAdministratorExists = errors.New("an administrator already exists")
+	// ErrLastAdministrator refuses a change that would leave no active
+	// administrator.
+	ErrLastAdministrator = errors.New("last active administrator")
+	ErrTokenNotFound     = errors.New("password token not found")
+	ErrTokenUsed         = errors.New("password token already used")
 )
+
+// TokenPurpose says why a password link was issued.
+type TokenPurpose string
+
+const (
+	// PurposeActivation lets an invited user choose a first password.
+	PurposeActivation TokenPurpose = "activation"
+	// PurposeReset lets a user replace a forgotten password.
+	PurposeReset TokenPurpose = "reset"
+)
+
+// PasswordToken is a single-use link to choose a password (ADR-015). Only
+// the SHA-256 of the token is stored.
+type PasswordToken struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Purpose   TokenPurpose
+	TokenHash []byte
+	CreatedBy uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
+// Usable reports whether the token may still set a password at now.
+func (t PasswordToken) Usable(now time.Time) bool {
+	return t.UsedAt == nil && now.Before(t.ExpiresAt)
+}
+
+// Access is the role and disabled state an administrator sets on an account.
+type Access struct {
+	Role     Role
+	Disabled bool
+}
+
+// Account is a user as listed for administrators.
+type Account struct {
+	User
+	// LinkExpiresAt is the expiry of the latest unused password link.
+	LinkExpiresAt *time.Time
+}
 
 // Limits on credentials.
 const (

@@ -47,10 +47,11 @@ Ces contrôles sont rejoués par la CI (job « Sécurité du dépôt »).
 | HTTPS obligatoire en production | Traefik termine TLS ; cookie `__Host-` + `Secure` (ADR-004) ; HSTS émis quand `DEPLOYOPS_PUBLIC_URL` est en HTTPS | ✔ |
 | Validation stricte des entrées | JSON strict (champs inconnus refusés, 1 MiB), validation de domaine pour chaque ressource, contraintes SQL de dernier recours | ✔ |
 | Protection CSRF | `http.CrossOriginProtection` + corps JSON obligatoire + `SameSite=Lax` | ✔ |
-| Limitation de débit | connexion (IP et e-mail), webhooks (IP) | ✔ |
+| Limitation de débit | connexion (IP et e-mail), liens de mot de passe (IP), changement de mot de passe (utilisateur), webhooks (IP) | ✔ |
 | CORS restrictif | aucun en-tête CORS sauf pour les origines de confiance ; prévols des autres origines refusés (403) | ✔ (phase 6) |
 | En-têtes de sécurité | `Content-Security-Policy` (API : rien d'exécutable ; interface : `self`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Cross-Origin-*-Policy`, `Permissions-Policy`, `Cache-Control: no-store` sur l'API | ✔ (phase 6) |
-| Contrôle d'accès côté serveur | politique `domain/authz`, vérifiée dans chaque cas d'usage | ✔ |
+| Contrôle d'accès côté serveur | politique `domain/authz`, vérifiée dans chaque cas d'usage ; rôles testés de bout en bout avec un compte Viewer (ADR-015) | ✔ |
+| Gestion des comptes | invitation par lien à usage unique (jeton dans le fragment, seul son SHA-256 stocké, 72 h), désactivation et changement de mot de passe qui ferment les sessions, dernier administrateur protégé sous verrou (ADR-015) | ✔ (phase 6) |
 | Gestion propre des erreurs | messages normalisés, cause seulement dans les logs, identifiant de corrélation | ✔ |
 | Injections SQL | requêtes paramétrées (sqlc) | ✔ |
 | Signatures webhook | HMAC-SHA256 / jeton GitLab, comparaison en temps constant, déduplication | ✔ |
@@ -95,7 +96,10 @@ Ces contrôles sont rejoués par la CI (job « Sécurité du dépôt »).
    faut traiter l'hôte du Worker comme sensible (documenté dans les guides
    d'installation).
 3. **Authentification à un facteur** : pas de 2FA en V1 ; rate limiting et
-   Argon2id limitent l'attaque par mot de passe.
+   Argon2id limitent l'attaque par mot de passe. Les liens d'activation et
+   de réinitialisation sont transmis par l'administrateur : qui en détient
+   un pendant sa validité (72 h, un seul usage) choisit le mot de passe du
+   compte.
 4. **Bases de vulnérabilités en ligne** : sans accès réseau, Trivy et Grype
    échouent (signalé par le Security Gate) ; prévoir un miroir.
 5. **Exclusions Semgrep du dépôt** : `nosemgrep` et `.semgrepignore` restent

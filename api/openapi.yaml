@@ -27,7 +27,9 @@ tags:
   - name: probes
     description: Sondes de santé
   - name: auth
-    description: Connexion, session et utilisateur courant
+    description: Connexion, session, utilisateur courant et mot de passe
+  - name: users
+    description: Comptes, rôles, liens d'activation et de réinitialisation (ADR-015)
   - name: git
     description: Connexions GitHub et GitLab, dépôts et branches (ADR-006)
   - name: applications
@@ -175,6 +177,225 @@ paths:
                 $ref: "#/components/schemas/CurrentUser"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/password:
+    put:
+      tags: [auth]
+      operationId: changePassword
+      summary: Change le mot de passe de l'utilisateur courant
+      description: |
+        Vérifie le mot de passe actuel, applique la politique (12 à 128
+        caractères) et révoque toutes les autres sessions de l'utilisateur ;
+        la session courante reste ouverte. Limité par utilisateur.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Mot de passe changé
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/password-link/inspect:
+    post:
+      tags: [auth]
+      operationId: inspectPasswordLink
+      summary: Vérifie un lien d'activation ou de réinitialisation
+      description: |
+        Public : la personne qui ouvre le lien n'a pas de session. Le jeton
+        voyage dans le corps (le lien le porte dans le fragment d'URL, jamais
+        envoyé au serveur). Un lien inconnu, utilisé, remplacé, expiré ou d'un
+        compte désactivé reçoit la même réponse `404`. Limité par adresse IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordLinkToken"
+      responses:
+        "200":
+          description: Lien utilisable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordLinkInfo"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/password-link:
+    post:
+      tags: [auth]
+      operationId: setPasswordWithLink
+      summary: Choisit un mot de passe avec un lien
+      description: |
+        Public, authentifié par le lien. Le lien est consommé (usage unique),
+        le compte est activé et toutes ses sessions sont révoquées. Aucune
+        session n'est ouverte : l'utilisateur se connecte ensuite.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPasswordRequest"
+      responses:
+        "204":
+          description: Mot de passe enregistré
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: Liste les comptes
+      description: Permission `users:manage`.
+      responses:
+        "200":
+          description: Comptes, triés par adresse e-mail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Account"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [users]
+      operationId: inviteUser
+      summary: Invite un utilisateur
+      description: |
+        Permission `users:manage`. Crée un compte sans mot de passe et renvoie
+        son lien d'activation (72 heures, usage unique), **affiché une seule
+        fois** : seul son condensat SHA-256 est enregistré. L'administrateur le
+        transmet à la personne par un canal sûr.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteUserRequest"
+      responses:
+        "201":
+          description: Compte créé, lien d'activation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordLink"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: Change le rôle ou l'état d'un compte
+      description: |
+        Permission `users:manage`. Un champ absent est conservé. Désactiver un
+        compte révoque ses sessions. `409` si l'administrateur modifie son
+        propre rôle ou se désactive, ou si aucun administrateur actif ne
+        resterait.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Compte modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Supprime un compte
+      description: |
+        Permission `users:manage`. Les actions passées restent au journal
+        d'audit avec l'adresse e-mail. `409` pour son propre compte ou le
+        dernier administrateur actif.
+      responses:
+        "204":
+          description: Compte supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/users/{id}/password-link:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [users]
+      operationId: issuePasswordLink
+      summary: Crée un nouveau lien pour un compte
+      description: |
+        Permission `users:manage`. Lien d'activation pour un compte jamais
+        activé, de réinitialisation sinon ; il remplace les liens non utilisés.
+        Le mot de passe actuel reste valable jusqu'à l'utilisation du lien.
+        `409` pour un compte désactivé.
+      responses:
+        "201":
+          description: Nouveau lien, affiché une seule fois
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordLink"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/v1/git-connections:
     get:
       tags: [git]
@@ -1940,6 +2161,117 @@ components:
         role:
           $ref: "#/components/schemas/Role"
         created_at:
+          type: string
+          format: date-time
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+          maxLength: 1024
+        new_password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+    PasswordLinkToken:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: Jeton du lien (fragment de l'URL).
+    SetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+    PasswordLinkPurpose:
+      type: string
+      enum: [activation, reset]
+    PasswordLinkInfo:
+      type: object
+      required: [email, purpose, expires_at]
+      properties:
+        email:
+          type: string
+          format: email
+        purpose:
+          $ref: "#/components/schemas/PasswordLinkPurpose"
+        expires_at:
+          type: string
+          format: date-time
+    InviteUserRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        role:
+          $ref: "#/components/schemas/Role"
+    UpdateUserRequest:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        disabled:
+          type: boolean
+    Account:
+      type: object
+      required: [id, email, role, activated, disabled, disabled_at, link_expires_at, link_expired, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/Role"
+        activated:
+          type: boolean
+          description: Faux tant que la personne invitée n'a pas choisi de mot de passe.
+        disabled:
+          type: boolean
+        disabled_at:
+          type: [string, "null"]
+          format: date-time
+        link_expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Expiration du dernier lien non utilisé (éventuellement passée).
+        link_expired:
+          type: boolean
+          description: Vrai si ce lien existe et a expiré, selon l'horloge du serveur.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    PasswordLink:
+      type: object
+      required: [user, purpose, url, expires_at]
+      properties:
+        user:
+          $ref: "#/components/schemas/Account"
+        purpose:
+          $ref: "#/components/schemas/PasswordLinkPurpose"
+        url:
+          type: string
+          format: uri
+          description: Lien à transmettre ; le jeton est dans le fragment. Affiché une seule fois.
+        expires_at:
           type: string
           format: date-time
     CurrentUser:

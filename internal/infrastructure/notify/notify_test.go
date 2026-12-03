@@ -150,7 +150,8 @@ func TestWebhook(t *testing.T) {
 	}
 
 	// The URL may contain a token: never in errors.
-	secretURL := s.URL[:len(s.URL)-1] + "1/hooks/s3cr3t-path"
+	// Port 1 is closed: a neighbouring port could be another test's server.
+	secretURL := "http://127.0.0.1:1/hooks/s3cr3t-path"
 	m.Channel.Settings.URL = secretURL
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

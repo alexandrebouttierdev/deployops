@@ -79,6 +79,8 @@ sudo sh -c 'set -a; . /etc/deployops/deployops.env; exec setpriv --reuid deployo
 
 (`/etc/deployops/deployops.env` n'est lisible que par root : la commande le
 lit en root, puis lance `create-admin` sous l'utilisateur `deployops`.)
+Les autres comptes se créent ensuite dans la console, page
+**Utilisateurs**.
 
 `deployops-traefik` crée le réseau Docker `deployops-edge`
 (`172.31.250.0/24`) : l'API écoute sur sa passerelle `172.31.250.1:8080`,

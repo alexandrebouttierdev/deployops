@@ -48,3 +48,10 @@ export const ROLE_LABELS: Record<Role, string> = {
   developer: "Développeur",
   viewer: "Lecteur",
 };
+
+/** What each role may do (internal/domain/authz). */
+export const ROLE_HINTS: Record<Role, string> = {
+  administrator: "Tout, y compris les utilisateurs, les paramètres et les connexions Git.",
+  developer: "Applications, variables, domaines et déploiements.",
+  viewer: "Consultation seule.",
+};

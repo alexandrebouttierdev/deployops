@@ -51,7 +51,9 @@ sudo docker compose run --rm --no-deps api deployops-api create-admin --email vo
 ```
 
 Le mot de passe est demandé deux fois (12 caractères au moins). Ouvrez
-ensuite `https://deploy.example.com`.
+ensuite `https://deploy.example.com`. Les comptes de vos collègues
+(Developer, Viewer) se créent ensuite dans la console, page
+**Utilisateurs** : chacun reçoit un lien d'activation à usage unique.
 
 `up` exécute d'abord le service `migrate` ; l'API et le Worker ne démarrent
 qu'après son succès.

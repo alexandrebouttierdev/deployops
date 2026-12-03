@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { LogOut } from "lucide-react";
+import { LogOut, UserRound } from "lucide-react";
+import { Link } from "react-router";
 import { logout } from "./api";
 import { ROLE_LABELS } from "./schemas";
 import { setSignedOut, useCurrentUser } from "./session";
@@ -27,6 +28,13 @@ export function UserMenu() {
         </p>
         <p className="text-xs text-ink-muted">{ROLE_LABELS[user.user.role]}</p>
       </div>
+      <Link
+        to="/account"
+        className="inline-flex items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink-muted transition-colors hover:bg-ink-raised/60 hover:text-ink-text focus-visible:outline-2 focus-visible:outline-petrol-soft md:-ml-2"
+      >
+        <UserRound aria-hidden="true" className="size-4" />
+        Mon compte
+      </Link>
       <button
         type="button"
         onClick={() => {

@@ -99,9 +99,10 @@ la machine à états du pipeline (phase 3).
 |---|---|
 | [x] Notifications Gotify, Telegram, email, webhooks (asynchrones) | Tests avec doubles HTTP et serveur SMTP factice (STARTTLS, TLS) ; envoi réel API → Worker → webhook signé ; [ADR-013](../decisions/ADR-013-notifications.md) |
 | [x] Journal d'audit des actions sensibles | Tests (middleware, PostgreSQL, API, interface) |
+| [x] Gestion des utilisateurs (invitation, rôles, désactivation, mot de passe) | Tests (cas d'usage, PostgreSQL dont concurrence, API, interface) et parcours Playwright d'un compte Viewer ; [ADR-015](../decisions/ADR-015-user-management.md) |
 | [x] Métriques techniques minimales | Test des endpoints (`/metrics` API et Worker, jeton Bearer) |
 | [x] Durcissement de sécurité (en-têtes, CORS, revue) | [Revue de sécurité](../security/security-review.md) |
-| [x] Tests end-to-end des parcours critiques | `make test-e2e` (pipeline réel : build, Security Gate, déploiement) et `make test-browser` (Playwright : connexion, Git, application, secret, déploiement, notification, audit), en CI |
+| [x] Tests end-to-end des parcours critiques | `make test-e2e` (pipeline réel : build, Security Gate, déploiement) et `make test-browser` (Playwright : connexion, Git, application, secret, déploiement, notification, audit, utilisateurs et rôles), en CI |
 | [x] Images de livraison épinglées, scans du dépôt en CI | Job CI « Livraison » : hadolint, Trivy, test d'installation ; [ADR-014](../decisions/ADR-014-distribution.md) |
 | [x] Installation Docker Compose documentée et testée | `make test-install` (CI) ; VM vierge avec vrai domaine : à faire avant la release |
 | [ ] Installation native systemd documentée et testée | Documentée, unités vérifiées, réseau testé sans systemd ; VM vierge à faire |

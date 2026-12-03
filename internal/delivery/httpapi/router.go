@@ -33,6 +33,7 @@ type Dependencies struct {
 	DNSProviders   DNSProviderService
 	Security       SecurityService
 	Notifications  NotificationService
+	Users          UserService
 	// Metrics, when set, records request counts and latencies; MetricsToken
 	// protects GET /metrics (empty: disabled).
 	Metrics      *metrics.Registry
@@ -116,9 +117,26 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	v1.POST("/auth/login", authH.login)
 	v1.POST("/auth/logout", authH.logout)
 
+	var usersH *userHandlers
+	if deps.Users != nil {
+		usersH = &userHandlers{svc: deps.Users, logger: deps.Logger, now: deps.Now}
+		// Password links authenticate the request themselves (ADR-015).
+		v1.POST("/auth/password-link/inspect", usersH.inspectLink)
+		v1.POST("/auth/password-link", usersH.setPassword)
+	}
+
 	// Routes below require an authenticated session.
 	authed := v1.Group("", authH.requireSession)
 	authed.GET("/auth/me", authH.me)
+
+	if usersH != nil {
+		authed.PUT("/auth/password", usersH.changePassword)
+		authed.GET("/users", usersH.list)
+		authed.POST("/users", usersH.invite)
+		authed.PATCH("/users/:id", usersH.update)
+		authed.DELETE("/users/:id", usersH.remove)
+		authed.POST("/users/:id/password-link", usersH.issueLink)
+	}
 
 	if deps.GitConnections != nil {
 		g := &gitConnectionHandlers{svc: deps.GitConnections, logger: deps.Logger, now: deps.Now}

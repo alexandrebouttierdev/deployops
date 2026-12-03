@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strconv"
 	"time"
@@ -83,17 +84,39 @@ var auditedRoutes = map[string]auditedAction{
 	"DELETE /api/v1/dns-providers/:id":      {action: "dns_provider.delete", resource: "dns_provider"},
 	"POST /api/v1/dns-providers/:id/verify": {action: "dns_provider.verify", resource: "dns_provider"},
 
+	"PUT /api/v1/auth/password":            {action: "auth.password_change", resource: "user"},
+	"POST /api/v1/auth/password-link":      {action: "auth.password_set", resource: "user"},
+	"POST /api/v1/users":                   {action: "user.create", resource: "user"},
+	"PATCH /api/v1/users/:id":              {action: "user.update", resource: "user"},
+	"DELETE /api/v1/users/:id":             {action: "user.delete", resource: "user"},
+	"POST /api/v1/users/:id/password-link": {action: "user.password_link", resource: "user"},
+
 	"POST /api/v1/notification-channels":          {action: "notification_channel.create", resource: "notification_channel"},
 	"PATCH /api/v1/notification-channels/:id":     {action: "notification_channel.update", resource: "notification_channel"},
 	"DELETE /api/v1/notification-channels/:id":    {action: "notification_channel.delete", resource: "notification_channel"},
 	"POST /api/v1/notification-channels/:id/test": {action: "notification_channel.test", resource: "notification_channel"},
 }
 
-// Context keys set by the authentication handlers for the audit trail.
+// Context keys set by handlers for the audit trail.
 const (
 	auditActorKey = "audit.actor"
 	auditEmailKey = "audit.email"
+	// auditResourceKey and auditDetailsKey complete the entry of a route
+	// whose path carries no identifier (creation), or add non-secret facts.
+	auditResourceKey = "audit.resource_id"
+	auditDetailsKey  = "audit.details"
 )
+
+// setAuditResource records the resource identifier (if id is not empty) and
+// non-secret details of the audited action.
+func setAuditResource(c *gin.Context, id string, details map[string]string) {
+	if id != "" {
+		c.Set(auditResourceKey, id)
+	}
+	if len(details) > 0 {
+		c.Set(auditDetailsKey, details)
+	}
+}
 
 // auditTrail records the audited routes once handled. A recording failure
 // is logged: it never changes the response.
@@ -110,6 +133,14 @@ func auditTrail(rec AuditRecorder, logger *slog.Logger, now func() time.Time) gi
 			RequestID: logging.RequestID(c.Request.Context()),
 		}
 		actorFrom(c, &e)
+		if e.ResourceID == "" {
+			e.ResourceID = c.GetString(auditResourceKey)
+		}
+		if d, ok := c.Get(auditDetailsKey); ok {
+			if m, ok := d.(map[string]string); ok {
+				e.Details = maps.Clone(m)
+			}
+		}
 		if e.ResourceID == "" && a.resource == "session" && e.ActorID != uuid.Nil {
 			e.ResourceID = e.ActorID.String()
 		}

@@ -296,10 +296,22 @@ type Session struct {
 type User struct {
 	ID           uuid.UUID
 	Email        string
-	PasswordHash string
+	PasswordHash *string
 	Role         string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	DisabledAt   *time.Time
+}
+
+type UserPasswordToken struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Purpose   string
+	TokenHash []byte
+	CreatedBy uuid.NullUUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
 }
 
 type WebhookDelivery struct {

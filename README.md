@@ -43,7 +43,7 @@ l'infrastructure, les secrets et les données.
 
 | Domaine | Fonctions prévues pour la V1 | Phase |
 |---|---|:---:|
-| **Accès** | Connexion par session sécurisée, rôles Administrator / Developer / Viewer | 1 |
+| **Accès** | Connexion par session sécurisée, comptes invités par lien à usage unique, rôles Administrator / Developer / Viewer | 1, 6 |
 | **Sources** | Connexion GitHub et GitLab, dépôts, branches, webhooks signés | 2 |
 | **Applications** | Configuration, variables d'environnement et secrets chiffrés au repos | 2 |
 | **Build et déploiement** | Images Docker BuildKit isolées, digest OCI, Docker Compose, health checks, retour à une version précédente | 3 |

@@ -29,6 +29,7 @@ import (
 	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
 	"deployops/internal/usecase/scans"
+	"deployops/internal/usecase/users"
 	"deployops/internal/wiring"
 )
 
@@ -119,10 +120,12 @@ func run() error {
 		queue.Checker{Client: rdb},
 	)
 
+	// One hasher: its semaphore bounds every Argon2id computation.
+	hasher := password.NewHasher(password.DefaultParams, cfg.Auth.HashConcurrency)
 	authSvc := auth.NewService(
 		postgres.NewUsers(pool),
 		postgres.NewSessions(pool),
-		password.NewHasher(password.DefaultParams, cfg.Auth.HashConcurrency),
+		hasher,
 		logger.With("component", "auth"),
 		auth.Options{
 			Policy:       session.Policy{TTL: cfg.Auth.SessionTTL, IdleTimeout: cfg.Auth.SessionIdleTimeout},
@@ -177,11 +180,14 @@ func run() error {
 		Domains:        wiring.Domains(cfg, pool, tasks, logger),
 		DNSProviders:   wiring.DNSProviders(cfg, pool, keys, logger),
 		Notifications:  wiring.Notifications(cfg, pool, nil, keys, logger),
-		Challenges:     challenges,
-		Audit:          postgres.NewAudit(pool),
-		Metrics:        metrics.NewRegistry(),
-		MetricsToken:   cfg.MetricsToken.Reveal(),
-		AuditLog:       auditlog.NewService(postgres.NewAudit(pool), cfg.Deploy.AuditRetention, nil),
+		Users: users.NewService(postgres.NewUsers(pool), hasher, logger.With("component", "users"), users.Options{
+			PublicURL: cfg.PublicURL, Limiter: ratelimit.New(loginIPBurst, loginIPEvery),
+		}),
+		Challenges:   challenges,
+		Audit:        postgres.NewAudit(pool),
+		Metrics:      metrics.NewRegistry(),
+		MetricsToken: cfg.MetricsToken.Reveal(),
+		AuditLog:     auditlog.NewService(postgres.NewAudit(pool), cfg.Deploy.AuditRetention, nil),
 		Security: scans.NewService(postgres.NewSecurity(pool), postgres.NewApplications(pool), postgres.NewDeployments(pool),
 			cfg.Deploy.DataDir, nil),
 		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),

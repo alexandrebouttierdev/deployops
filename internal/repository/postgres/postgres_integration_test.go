@@ -103,12 +103,14 @@ const (
 
 func createUser(t *testing.T, ctx context.Context, q *sqlcgen.Queries, email string) sqlcgen.User {
 	t.Helper()
-	u, err := q.CreateUser(ctx, sqlcgen.CreateUserParams{Email: email, PasswordHash: "$argon2id$placeholder", Role: "viewer"})
+	u, err := q.CreateUser(ctx, sqlcgen.CreateUserParams{Email: email, PasswordHash: ptr("$argon2id$placeholder"), Role: "viewer"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return u
 }
+
+func ptr[T any](v T) *T { return &v }
 
 func tokenHash(s string) []byte {
 	h := sha256.Sum256([]byte(s))
@@ -146,7 +148,7 @@ func TestUserEmailIsUniqueIgnoringCase(t *testing.T) {
 	ctx, q := setup(t)
 	createUser(t, ctx, q, "dev@example.com")
 
-	_, err := q.CreateUser(ctx, sqlcgen.CreateUserParams{Email: "DEV@example.com", PasswordHash: "x", Role: "viewer"})
+	_, err := q.CreateUser(ctx, sqlcgen.CreateUserParams{Email: "DEV@example.com", PasswordHash: ptr("x"), Role: "viewer"})
 	if pgCode(err) != uniqueViolation {
 		t.Fatalf("duplicate email error = %v, want unique violation", err)
 	}
@@ -155,9 +157,9 @@ func TestUserEmailIsUniqueIgnoringCase(t *testing.T) {
 func TestUserConstraints(t *testing.T) {
 	ctx, q := setup(t)
 	tests := map[string]sqlcgen.CreateUserParams{
-		"unknown role": {Email: "a@example.com", PasswordHash: "x", Role: "root"},
-		"blank email":  {Email: "  ", PasswordHash: "x", Role: "viewer"},
-		"empty hash":   {Email: "b@example.com", PasswordHash: "", Role: "viewer"},
+		"unknown role": {Email: "a@example.com", PasswordHash: ptr("x"), Role: "root"},
+		"blank email":  {Email: "  ", PasswordHash: ptr("x"), Role: "viewer"},
+		"empty hash":   {Email: "b@example.com", PasswordHash: ptr(""), Role: "viewer"},
 	}
 	for name, params := range tests {
 		t.Run(name, func(t *testing.T) {

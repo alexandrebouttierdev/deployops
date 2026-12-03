@@ -80,6 +80,12 @@ La commande échoue si un administrateur existe déjà. En développement HTTP
 local, `DEPLOYOPS_SESSION_COOKIE_SECURE=false` (valeur de `.env.example`) est
 nécessaire pour que le navigateur renvoie le cookie de session.
 
+Les autres comptes se créent dans la console (**Utilisateurs**, ADR-015) :
+l'administrateur choisit l'e-mail et le rôle, puis transmet le lien
+d'activation affiché une seule fois (`DEPLOYOPS_PUBLIC_URL/set-password#…`,
+valable 72 heures). La personne y choisit son mot de passe. En cas d'oubli,
+l'administrateur émet un lien de réinitialisation depuis la même page.
+
 ## Clé de chiffrement (ADR-005)
 
 `make env` génère `DEPLOYOPS_ENCRYPTION_KEY` dans `.env`. Elle protège les
@@ -206,7 +212,9 @@ sous-réseau `172.31.250.0/24` : arrêtez d'abord le Traefik de développement
 l'API compilée qui sert l'interface construite (`web/e2e`) : connexion et
 déconnexion, connexion GitHub, création d'une application, variable secrète
 masquée, déploiement mis en file puis annulé, canal webhook et notification
-de test signée, journal d'audit sans valeurs saisies.
+de test signée, journal d'audit sans valeurs saisies, invitation d'un
+Viewer, activation par lien à usage unique, droits limités du Viewer (écrans
+et API) et désactivation qui ferme ses sessions.
 
 ```sh
 make test-browser                       # PostgreSQL, Redis, Go, pnpm, psql, openssl
