@@ -1,4 +1,4 @@
-import { Boxes, Gauge, GitBranch, Settings2, type LucideIcon } from "lucide-react";
+import { Boxes, Gauge, GitBranch, ScrollText, Settings2, type LucideIcon } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
 import { can, type Permission } from "@/features/auth/schemas";
 import { useCurrentUser } from "@/features/auth/session";
@@ -19,6 +19,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: "/applications", label: "Applications", icon: Boxes },
   { to: "/git", label: "Connexions Git", icon: GitBranch, permission: "git_connections:read" },
   { to: "/settings", label: "Paramètres", icon: Settings2 },
+  { to: "/audit", label: "Journal d'audit", icon: ScrollText, permission: "audit:read" },
 ];
 
 /** Main authenticated layout: ink sidebar and paper workspace. */

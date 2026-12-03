@@ -63,6 +63,21 @@ type ApplicationEnvironment struct {
 	UpdatedAt     time.Time
 }
 
+type AuditLog struct {
+	ID           int64
+	OccurredAt   time.Time
+	ActorID      uuid.NullUUID
+	ActorEmail   string
+	Action       string
+	ResourceType string
+	ResourceID   string
+	Outcome      string
+	StatusCode   int32
+	ClientIp     string
+	RequestID    string
+	Details      []byte
+}
+
 type Certificate struct {
 	DomainID            uuid.UUID
 	Status              string

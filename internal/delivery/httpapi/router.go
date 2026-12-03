@@ -30,6 +30,9 @@ type Dependencies struct {
 	Domains        DomainService
 	DNSProviders   DNSProviderService
 	Security       SecurityService
+	// Audit records sensitive actions; AuditLog lists them.
+	Audit    AuditRecorder
+	AuditLog AuditService
 	// Challenges serves ACME HTTP-01 answers (public route).
 	Challenges ChallengeService
 	// WebhookLimiter throttles webhook deliveries per client IP.
@@ -71,6 +74,10 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 
 	r.Use(requestID(), accessLog(deps.Logger), recovery(deps.Logger),
 		securityHeaders(strings.HasPrefix(deps.PublicURL, "https://")), cors(deps.TrustedOrigins))
+
+	if deps.Audit != nil {
+		r.Use(auditTrail(deps.Audit, deps.Logger, deps.Now))
+	}
 
 	r.GET("/health", gin.WrapF(deps.Probe.Liveness))
 	r.GET("/ready", gin.WrapF(deps.Probe.Readiness))
@@ -162,6 +169,11 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.GET("/deployments/:id/security", h.report)
 		authed.GET("/deployments/:id/security/findings", h.findings)
 		authed.GET("/deployments/:id/sbom", h.sbom)
+	}
+
+	if deps.AuditLog != nil {
+		h := &auditHandlers{svc: deps.AuditLog, logger: deps.Logger}
+		authed.GET("/audit-logs", h.list)
 	}
 
 	if deps.DNSProviders != nil {

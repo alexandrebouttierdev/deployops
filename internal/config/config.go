@@ -54,6 +54,8 @@ type DeployConfig struct {
 	HealthTimeout    time.Duration
 	ImageRetention   int
 	LogRetention     time.Duration
+	// AuditRetention bounds the age of audit log entries.
+	AuditRetention time.Duration
 	// Security analyses (ADR-012).
 	ScanTimeout   time.Duration
 	ScanCAFile    string
@@ -226,6 +228,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Deploy.HealthTimeout = l.duration("HEALTH_TIMEOUT", time.Minute)
 	cfg.Deploy.ImageRetention = l.int("IMAGE_RETENTION", 5, 1, 100)
 	cfg.Deploy.LogRetention = l.duration("LOG_RETENTION", 90*24*time.Hour)
+	cfg.Deploy.AuditRetention = l.duration("AUDIT_RETENTION", 365*24*time.Hour)
 	cfg.Deploy.ScanTimeout = l.duration("SCAN_TIMEOUT", 10*time.Minute)
 	cfg.Deploy.ScanCAFile = l.string("SCAN_CA_FILE", "")
 	cfg.Deploy.SemgrepConfig = l.string("SEMGREP_CONFIG", "p/default")

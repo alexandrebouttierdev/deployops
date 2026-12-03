@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.9.0
+  version: 0.10.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -40,6 +40,8 @@ tags:
     description: Domaines, DNS Cloudflare et certificats (ADR-010, ADR-011)
   - name: security
     description: Politiques de sécurité, rapports des scanners, SBOM et Security Gate (ADR-012)
+  - name: audit
+    description: Journal d'audit des actions sensibles
 paths:
   /health:
     get:
@@ -1557,6 +1559,69 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/audit-logs:
+    get:
+      tags: [audit]
+      operationId: listAuditLogs
+      summary: Journal d'audit des actions sensibles
+      description: |
+        Permission `audit:read` (administrateurs). Chaque modification par
+        l'API et chaque tentative de connexion sont enregistrées : acteur,
+        action, ressource, résultat, adresse IP, identifiant de requête.
+        Les corps de requête ne sont jamais enregistrés (ni mot de passe, ni
+        valeur de variable). Plus récentes d'abord.
+      parameters:
+        - name: action
+          in: query
+          description: Action exacte (`variable.set`) ou préfixe (`variable`).
+          schema:
+            type: string
+        - name: actor_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: resource_type
+          in: query
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Page"
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Une page d'entrées
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, per_page, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEntry"
+                  page:
+                    type: integer
+                  per_page:
+                    type: integer
+                  total:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
   parameters:
     EnvironmentName:
@@ -2395,6 +2460,41 @@ components:
           type: string
         reference:
           type: string
+    AuditEntry:
+      type: object
+      required: [id, occurred_at, actor_id, actor_email, action, resource_type, resource_id, outcome, status_code, client_ip, request_id, details]
+      properties:
+        id:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        actor_id:
+          type: [string, "null"]
+          format: uuid
+        actor_email:
+          type: string
+          description: Conservé après la suppression de l'utilisateur ; adresse tentée pour une connexion refusée.
+        action:
+          type: string
+          examples: [auth.login, application.delete, variable.set]
+        resource_type:
+          type: string
+        resource_id:
+          type: string
+        outcome:
+          type: string
+          enum: [success, denied, failure]
+        status_code:
+          type: integer
+        client_ip:
+          type: string
+        request_id:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: string
   responses:
     NotFound:
       description: Ressource introuvable (`NOT_FOUND`)

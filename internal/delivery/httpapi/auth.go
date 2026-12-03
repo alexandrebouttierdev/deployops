@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -120,6 +121,8 @@ func (h *authHandlers) login(c *gin.Context) {
 	if !bindJSON(c, h.logger, &req) {
 		return
 	}
+	// The audit trail keeps the attempted email, never the password.
+	c.Set(auditEmailKey, strings.ToLower(strings.TrimSpace(req.Email)))
 	res, err := h.svc.Login(c.Request.Context(), auth.LoginInput{
 		Email: req.Email, Password: req.Password, ClientIP: c.ClientIP(),
 	})
@@ -127,11 +130,15 @@ func (h *authHandlers) login(c *gin.Context) {
 		writeError(c, h.logger, err)
 		return
 	}
+	c.Set(auditActorKey, res.User)
 	h.cookie.set(c.Writer, res.Token.Reveal(), res.ExpiresAt, h.now())
 	c.JSON(http.StatusOK, newCurrentUserResponse(res.User, res.ExpiresAt))
 }
 
 func (h *authHandlers) logout(c *gin.Context) {
+	if id, err := h.svc.Authenticate(c.Request.Context(), h.cookie.read(c.Request)); err == nil {
+		c.Set(auditActorKey, id.User)
+	}
 	if err := h.svc.Logout(c.Request.Context(), h.cookie.read(c.Request)); err != nil {
 		writeError(c, h.logger, err)
 		return

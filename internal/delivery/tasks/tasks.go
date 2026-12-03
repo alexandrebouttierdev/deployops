@@ -69,6 +69,11 @@ type DNSRecords interface {
 	CleanupOrphans(ctx context.Context) (int, error)
 }
 
+// AuditPruner applies the audit log retention.
+type AuditPruner interface {
+	Prune(ctx context.Context) (int64, error)
+}
+
 // Dependencies are the use cases the Worker executes.
 type Dependencies struct {
 	Logger       *slog.Logger
@@ -79,6 +84,7 @@ type Dependencies struct {
 	Routing      Routing
 	Certificates Certificates
 	DNS          DNSRecords
+	Audit        AuditPruner
 }
 
 // NewMux registers the task handlers.
@@ -121,6 +127,11 @@ func NewMux(deps Dependencies) *asynq.ServeMux {
 	})
 	mux.HandleFunc(TypeRetention, func(ctx context.Context, _ *asynq.Task) error {
 		_, err := deps.Deployments.Prune(ctx)
+		if deps.Audit != nil {
+			n, aerr := deps.Audit.Prune(ctx)
+			deps.Logger.InfoContext(ctx, "audit log retention applied", "deleted", n)
+			err = errors.Join(err, aerr)
+		}
 		return err
 	})
 	mux.HandleFunc(queue.TypeRoutingSync, func(ctx context.Context, t *asynq.Task) error {

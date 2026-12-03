@@ -2,6 +2,7 @@ import type { RouteObject } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { ApplicationDetailPage } from "@/pages/ApplicationDetailPage";
+import { AuditPage } from "@/pages/AuditPage";
 import { ApplicationsPage } from "@/pages/ApplicationsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DeploymentPage } from "@/pages/DeploymentPage";
@@ -30,6 +31,7 @@ export const routes: RouteObject[] = [
           { path: "git", element: <GitConnectionsPage /> },
           { path: "deployments/:id", element: <DeploymentPage /> },
           { path: "settings", element: <SettingsPage /> },
+          { path: "audit", element: <AuditPage /> },
           { path: "*", element: <NotFoundPage /> },
         ],
       },

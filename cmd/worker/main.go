@@ -21,6 +21,7 @@ import (
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/logging"
 	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/auditlog"
 	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
 	"deployops/internal/wiring"
@@ -126,6 +127,7 @@ func run() error {
 		Routing:      routes,
 		Certificates: certs,
 		DNS:          dns,
+		Audit:        auditlog.NewService(postgres.NewAudit(pool), cfg.Deploy.AuditRetention, nil),
 	})
 	// Rebuild Traefik's configuration at startup (Traefik may have been
 	// recreated, files edited by hand): ADR-010.
