@@ -80,6 +80,12 @@ La commande échoue si un administrateur existe déjà. En développement HTTP
 local, `DEPLOYOPS_SESSION_COOKIE_SECURE=false` (valeur de `.env.example`) est
 nécessaire pour que le navigateur renvoie le cookie de session.
 
+Les autres comptes se créent dans la console (**Utilisateurs**, ADR-015) :
+l'administrateur choisit l'e-mail et le rôle, puis transmet le lien
+d'activation affiché une seule fois (`DEPLOYOPS_PUBLIC_URL/set-password#…`,
+valable 72 heures). La personne y choisit son mot de passe. En cas d'oubli,
+l'administrateur émet un lien de réinitialisation depuis la même page.
+
 ## Clé de chiffrement (ADR-005)
 
 `make env` génère `DEPLOYOPS_ENCRYPTION_KEY` dans `.env`. Elle protège les
@@ -167,21 +173,101 @@ Repasser ensuite à l'annuaire de production (valeur par défaut).
   d'exemple (secret généré à la volée, règles Semgrep de
   `internal/infrastructure/scanner/testdata`).
 
+## Notifications (ADR-013)
+
+- Paramètres → Notifications (administrateurs) : canaux Gotify, Telegram,
+  e-mail (serveur `DEPLOYOPS_SMTP_*`) et webhooks signés, événements
+  abonnés, envoi de test et historique des livraisons.
+- Les émetteurs (pipeline, certificats, tâches planifiées) n'appellent que
+  `Publish`, qui enregistre une livraison par canal puis met en file
+  `notification:send` ; le Worker envoie avec 8 nouvelles tentatives. Une
+  panne d'un canal ne change jamais le résultat d'un déploiement.
+- Essai local d'un webhook : `DEPLOYOPS_NOTIFICATIONS_ALLOW_INSECURE_HTTP=true`
+  sur l'API et le Worker, puis un canal vers `http://127.0.0.1:<port>`.
+  Vérifier `X-DeployOps-Signature: sha256=HMAC(secret, horodatage + "." + corps)`
+  avec `X-DeployOps-Timestamp`.
+- Les adaptateurs sont testés contre des doubles HTTP et un serveur SMTP
+  factice (STARTTLS, TLS implicite, refus de destinataire, certificat non
+  reconnu) : `go test ./internal/infrastructure/notify/`.
+
+## Image et installation (ADR-014)
+
+`make image` construit l'image de livraison (`deployops:local`) : interface
+web, `deployops-api` et `deployops-worker`. En production l'API sert
+l'interface (`DEPLOYOPS_WEB_DIR`) et applique les migrations
+(`deployops-api migrate`). Guides : [docs/installation](../installation/README.md).
+
+```sh
+make image image-lint image-scan
+make test-install       # installation Compose complète sur 127.0.0.1:18080/18443
+make test-native        # installation native systemd : MACHINE JETABLE uniquement
+```
+
+`make test-install` utilise le nom de conteneur `deployops-traefik` et le
+sous-réseau `172.31.250.0/24` : arrêtez d'abord le Traefik de développement
+(`docker rm -f deployops-traefik`).
+
+`make test-native` installe réellement DeployOps sur la machine (paquets
+PostgreSQL et Redis, utilisateur `deployops`, `/etc/deployops`, unités
+systemd, ports 80 et 443) en suivant le guide natif : à lancer seulement
+sur une VM jetable. Le script refuse de démarrer sans
+`DEPLOYOPS_NATIVE_TEST=1`, que la cible positionne.
+
+## Tests navigateur (Playwright)
+
+`make test-browser` déroule les parcours critiques dans Chromium contre
+l'API compilée qui sert l'interface construite (`web/e2e`) : connexion et
+déconnexion, connexion GitHub, création d'une application, variable secrète
+masquée, déploiement mis en file puis annulé, canal webhook et notification
+de test signée, journal d'audit sans valeurs saisies, invitation d'un
+Viewer, activation par lien à usage unique, droits limités du Viewer (écrans
+et API) et désactivation qui ferme ses sessions.
+
+```sh
+make test-browser                       # PostgreSQL, Redis, Go, pnpm, psql, openssl
+cd web && pnpm exec playwright test --ui   # mode interactif
+```
+
+- `scripts/test/browser-e2e-server.sh` **vide la base
+  `DEPLOYOPS_TEST_DATABASE_URL`** (Redis : base 14), applique les migrations,
+  crée l'administrateur et lance l'API sur `127.0.0.1:18090`. Aucune variable
+  `DEPLOYOPS_*` du `.env` de développement n'est reprise.
+- Faux GitHub (`127.0.0.1:18766`) et récepteur de webhooks (`:18767`, qui
+  vérifie la signature HMAC) tournent en HTTPS avec un certificat généré à
+  chaque lancement, seule autorité reconnue par l'API (`SSL_CERT_FILE`) :
+  l'API garde les exigences HTTPS de la production. Aucun Worker ne tourne ;
+  les builds réels sont couverts par `make test-e2e`.
+- Une seule connexion pour tous les parcours (`e2e/auth.setup.ts`) : l'API
+  limite les tentatives par compte.
+- Les navigateurs viennent de `pnpm exec playwright install chromium` (version
+  de `@playwright/test`, épinglée dans `web/package.json`). Traces des échecs :
+  `web/test-results/`.
+
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute cinq jobs sans aucun secret externe :
+`.github/workflows/ci.yml` exécute neuf jobs sans aucun secret externe :
 
 - **Backend** : formatage, `go vet`, tests unitaires, tests d'intégration sur
   des conteneurs de service PostgreSQL et Redis (dont migrations
   up → down → up), CLI goose, `sqlc diff`, build des binaires.
 - **Frontend** : installation avec lockfile figé, ESLint, TypeScript, Vitest,
   build.
+- **Parcours navigateur** : `make test-browser` (Playwright, Chromium) sur des
+  conteneurs de service PostgreSQL et Redis.
 - **Pipeline** : `make builder`, puis `make test-docker` (Traefik réel :
   redirection HTTP → HTTPS, certificat servi ; les six scanners sur un
   projet d'exemple) et `make test-e2e` (build d'un dépôt d'exemple, Security
   Gate, déploiement Compose, vérification HTTP, redéploiement par digest,
   build en échec, déploiement bloqué par un secret).
 - **Certificats ACME** : `make test-acme` contre Pebble.
+- **Sécurité du dépôt** : `make security-scan` (govulncheck sur le code
+  atteignable, Gitleaks sur tout l'historique, `pnpm audit`).
+- **Livraison** : `make image-lint` (hadolint, shellcheck, Compose),
+  `make image`, `make image-scan` (Trivy, exceptions dans `.trivyignore`) et
+  `make test-install` (installation Compose de bout en bout, sauvegarde,
+  restauration et mise à jour comprises, ADR-014).
+- **Installation native (systemd)** : `make image` puis `make test-native`
+  sur la VM jetable du runner (guide natif déroulé sous systemd).
 - **Contrat OpenAPI** : `make openapi-lint` (Redocly CLI épinglé, règles
   `recommended`, configuration dans `redocly.yaml`).
 

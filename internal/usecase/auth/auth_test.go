@@ -102,6 +102,33 @@ func TestLoginFailuresAreIndistinguishable(t *testing.T) {
 	}
 }
 
+func TestLoginRefusesInactiveAccounts(t *testing.T) {
+	ctx := context.Background()
+	t.Run("disabled", func(t *testing.T) {
+		f := newFixture(t)
+		at := f.clock.now()
+		u := f.store.users[f.admin.ID]
+		u.DisabledAt = &at
+		f.store.users[f.admin.ID] = u
+		_, err := f.svc.Login(ctx, LoginInput{Email: "admin@example.com", Password: "correct horse battery"})
+		if e := wantKind(t, err, apperror.KindUnauthorized); e.Message != msgInvalidCredentials {
+			t.Fatalf("message = %q", e.Message)
+		}
+	})
+	t.Run("never activated", func(t *testing.T) {
+		f := newFixture(t)
+		f.store.addUser("invited@example.com", user.RoleViewer, "")
+		before := f.hasher.verifies
+		_, err := f.svc.Login(ctx, LoginInput{Email: "invited@example.com", Password: "anything at all"})
+		if e := wantKind(t, err, apperror.KindUnauthorized); e.Message != msgInvalidCredentials {
+			t.Fatalf("message = %q", e.Message)
+		}
+		if f.hasher.verifies != before+1 {
+			t.Fatal("an invited account must cost one verification, like an unknown email")
+		}
+	})
+}
+
 func TestWarmPreparesDummyHash(t *testing.T) {
 	f := newFixture(t)
 	if err := f.svc.Warm(context.Background()); err != nil {
@@ -240,6 +267,13 @@ func TestAuthenticateRejections(t *testing.T) {
 		},
 		"deleted user": func(f *fixture, r LoginResult) string {
 			delete(f.store.users, f.admin.ID)
+			return r.Token.Reveal()
+		},
+		"disabled user": func(f *fixture, r LoginResult) string {
+			at := f.clock.now()
+			u := f.store.users[f.admin.ID]
+			u.DisabledAt = &at
+			f.store.users[f.admin.ID] = u
 			return r.Token.Reveal()
 		},
 	}

@@ -135,6 +135,10 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (LoginResult, error)
 	}
 
 	u, hash, err := s.users.FindCredentialsByEmail(ctx, email)
+	if err == nil && hash == "" {
+		// Invited account never activated: same answer as an unknown email.
+		err = user.ErrNotFound
+	}
 	switch {
 	case errors.Is(err, user.ErrNotFound):
 		if err := s.burnVerification(ctx, in.Password); err != nil {
@@ -152,6 +156,12 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (LoginResult, error)
 	}
 	if !ok {
 		s.logger.InfoContext(ctx, "login failed", "reason", "bad_password", "user_id", u.ID, "client_ip", in.ClientIP)
+		return LoginResult{}, apperror.New(apperror.KindUnauthorized, msgInvalidCredentials)
+	}
+	if !u.CanSignIn() {
+		// Checked after the password, with the same answer: only the owner
+		// of the password learns nothing more than "refused".
+		s.logger.InfoContext(ctx, "login failed", "reason", "disabled", "user_id", u.ID, "client_ip", in.ClientIP)
 		return LoginResult{}, apperror.New(apperror.KindUnauthorized, msgInvalidCredentials)
 	}
 
@@ -258,7 +268,7 @@ func (s *Service) Authenticate(ctx context.Context, rawToken string) (Identity, 
 	}
 	u, err := s.users.FindUserByID(ctx, sess.UserID)
 	switch {
-	case errors.Is(err, user.ErrNotFound):
+	case errors.Is(err, user.ErrNotFound), err == nil && !u.CanSignIn():
 		return Identity{}, ErrUnauthenticated
 	case err != nil:
 		return Identity{}, fmt.Errorf("find session user: %w", err)

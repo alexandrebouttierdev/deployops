@@ -43,7 +43,7 @@ l'infrastructure, les secrets et les données.
 
 | Domaine | Fonctions prévues pour la V1 | Phase |
 |---|---|:---:|
-| **Accès** | Connexion par session sécurisée, rôles Administrator / Developer / Viewer | 1 |
+| **Accès** | Connexion par session sécurisée, comptes invités par lien à usage unique, rôles Administrator / Developer / Viewer | 1, 6 |
 | **Sources** | Connexion GitHub et GitLab, dépôts, branches, webhooks signés | 2 |
 | **Applications** | Configuration, variables d'environnement et secrets chiffrés au repos | 2 |
 | **Build et déploiement** | Images Docker BuildKit isolées, digest OCI, Docker Compose, health checks, retour à une version précédente | 3 |
@@ -88,6 +88,13 @@ Détails : [vue d'ensemble](docs/architecture/overview.md) ·
 | Frontend | React 19, TypeScript strict, Vite, React Router, TanStack Query, React Hook Form, Zod, shadcn/ui, Tailwind CSS |
 | Qualité | `go test` (unitaires et intégration), Vitest, Testing Library, ESLint, GitHub Actions |
 | Infrastructure cible | Docker Engine, Docker Compose, Traefik, Cloudflare, Let's Encrypt |
+
+## Installation
+
+Sur un serveur : [Docker Compose](docs/installation/docker-compose.md)
+(recommandé) ou [systemd natif](docs/installation/native.md), puis
+[sauvegardes](docs/installation/backup.md). La section suivante concerne le
+développement.
 
 ## Démarrage rapide
 
@@ -157,6 +164,7 @@ docs/                Architecture, ADR, roadmap, spécification
 
 - [Spécification technique](docs/specification/specification-technique.md) — la référence du projet
 - [Décisions d'architecture (ADR)](docs/decisions/)
+- [Installation](docs/installation/README.md) — Docker Compose, systemd, sauvegarde et restauration
 - [Guide de développement](docs/development/development-guide.md) — conventions, base de données, tests
 - [Roadmap](docs/development/roadmap.md) — phases et critères de vérification
 - [Contrat OpenAPI](api/openapi.yaml)

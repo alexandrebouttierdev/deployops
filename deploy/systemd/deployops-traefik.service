@@ -1,0 +1,28 @@
+# Traefik pour l'installation native (ADR-010, ADR-014) : conteneur sur le
+# réseau Docker « deployops-edge » (sous-réseau fixe), dont la passerelle
+# 172.31.250.1 porte l'API ; Traefik (172.31.250.10) est son seul proxy de
+# confiance. Même UID que le Worker pour lire les clés privées 0600.
+[Unit]
+Description=DeployOps Traefik
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f deployops-traefik
+ExecStartPre=/bin/sh -c 'docker network inspect deployops-edge >/dev/null 2>&1 || docker network create --subnet 172.31.250.0/24 --gateway 172.31.250.1 deployops-edge'
+ExecStart=/usr/bin/docker run --rm --name deployops-traefik \
+  --network deployops-edge --ip 172.31.250.10 \
+  --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+  --publish 80:80 --publish 443:443 --publish 127.0.0.1:8082:8082 \
+  --volume /etc/deployops/traefik.yaml:/etc/traefik/traefik.yaml:ro \
+  --volume /var/lib/deployops/traefik/dynamic:/etc/traefik/deployops/dynamic:ro \
+  --volume /var/lib/deployops/traefik/certs:/etc/traefik/deployops/certs:ro \
+  --volume /var/lib/deployops/traefik-acme:/acme \
+  traefik:v3.7.18
+ExecStop=/usr/bin/docker stop deployops-traefik
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

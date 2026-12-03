@@ -62,11 +62,15 @@ func (h *Handler) Readiness(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, resp)
 }
 
-// Routes returns a standalone handler serving GET /health and GET /ready.
-func (h *Handler) Routes() http.Handler {
+// Routes returns a standalone handler serving GET /health and GET /ready,
+// and GET /metrics when metrics is not nil.
+func (h *Handler) Routes(metrics ...http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", h.Liveness)
 	mux.HandleFunc("GET /ready", h.Readiness)
+	for _, m := range metrics {
+		mux.Handle("GET /metrics", m)
+	}
 	return mux
 }
 

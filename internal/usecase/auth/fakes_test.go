@@ -38,7 +38,7 @@ func (m *memStore) fail() error {
 func (m *memStore) addUser(email string, role user.Role, hash string) user.User {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	u := user.User{ID: uuid.New(), Email: email, Role: role}
+	u := user.User{ID: uuid.New(), Email: email, Role: role, Activated: hash != ""}
 	m.users[u.ID] = u
 	m.hashes[u.ID] = hash
 	return u

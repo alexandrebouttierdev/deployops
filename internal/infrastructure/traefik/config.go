@@ -50,8 +50,15 @@ type Router struct {
 }
 
 // RouterTLS enables TLS on a router; the certificate is chosen by SNI among
-// the declared ones (or Traefik's default one).
-type RouterTLS struct{}
+// the declared ones (or Traefik's default one). CertResolver is only set on
+// the console router (ConsoleResolver, ADR-014).
+type RouterTLS struct {
+	CertResolver string `json:"certResolver,omitempty"`
+}
+
+// ConsoleResolver is the certificate resolver of the static configuration
+// that issues the console certificate (TLS-ALPN-01, ADR-014).
+const ConsoleResolver = "console"
 
 // Service is a load-balanced HTTP service.
 type Service struct {

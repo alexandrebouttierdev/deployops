@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"deployops/internal/domain/application"
+	"deployops/internal/domain/notification"
 	"deployops/internal/domain/route"
 	"deployops/internal/usecase/dnsproviders"
 )
@@ -30,6 +31,7 @@ type fakeStore struct {
 	challenges map[string]string
 	purged     int
 	due        []uuid.UUID
+	expiring   []route.ExpiringCertificate
 }
 
 func newStore() *fakeStore {
@@ -48,6 +50,9 @@ func (f *fakeStore) GetDomain(_ context.Context, id uuid.UUID) (route.Domain, er
 }
 func (f *fakeStore) ListCertificatesToIssue(context.Context, time.Time, time.Duration, int) ([]uuid.UUID, error) {
 	return f.due, nil
+}
+func (f *fakeStore) ListExpiringCertificates(context.Context, time.Time, int) ([]route.ExpiringCertificate, error) {
+	return f.expiring, nil
 }
 func (f *fakeStore) StoreIssuedCertificate(_ context.Context, id uuid.UUID, c route.IssuedCertificate, key []byte, _ time.Time) error {
 	f.issued[id], f.keys[id], f.failures[id] = c, key, 0
@@ -302,5 +307,39 @@ func TestSummarize(t *testing.T) {
 	s := Summarize(errors.New("a\n  b\tc " + strings.Repeat("é", 400)))
 	if strings.ContainsAny(s, "\n\t") || len(s) > maxErrorLength+len("…") || !strings.HasPrefix(s, "a b c ") {
 		t.Fatalf("%q", s)
+	}
+}
+
+type fakeNotifier struct{ events []notification.Event }
+
+func (n *fakeNotifier) Publish(_ context.Context, e notification.Event) {
+	n.events = append(n.events, e)
+}
+
+func TestNotifications(t *testing.T) {
+	f := setup(true)
+	n := &fakeNotifier{}
+	f.svc.Notifier = n
+	ctx := context.Background()
+	d := f.domain("shop.example.com", route.TLSHTTP01)
+	f.issuer.err = errors.New("acme: error: 429 :: rate limited")
+	_ = f.svc.Issue(ctx, d.ID)
+	_ = f.svc.Issue(ctx, d.ID)
+	if len(n.events) != 2 || n.events[0].Type != notification.CertificateFailed ||
+		n.events[0].DedupKey != n.events[1].DedupKey || !strings.Contains(n.events[0].Text, "shop.example.com") {
+		t.Fatalf("failure events %+v", n.events)
+	}
+
+	n.events = nil
+	f.store.expiring = []route.ExpiringCertificate{
+		{DomainID: uuid.New(), Hostname: "soon.example.com", NotAfter: now.Add(5 * 24 * time.Hour)},
+		{DomainID: uuid.New(), Hostname: "gone.example.com", NotAfter: now.Add(-time.Hour)},
+	}
+	if _, err := f.svc.RenewDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.events) != 2 || n.events[0].Type != notification.CertificateExpiring || !strings.Contains(n.events[0].Text, "expire le") ||
+		!strings.Contains(n.events[1].Text, "a expiré") || !strings.HasSuffix(n.events[0].DedupKey, now.UTC().Format(time.DateOnly)) {
+		t.Fatalf("expiry events %+v", n.events)
 	}
 }

@@ -53,6 +53,7 @@ export const adminUser: CurrentUser = {
     "settings:read",
     "settings:manage",
     "users:manage",
+    "audit:read",
   ],
   session: { expires_at: "2026-12-09T05:28:17.769488Z" },
 };

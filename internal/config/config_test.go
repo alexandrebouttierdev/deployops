@@ -297,6 +297,16 @@ func TestDeployConfig(t *testing.T) {
 	if _, err := Load(env(map[string]string{"BUILD_TIMEOUT": "50m"})); err == nil || !strings.Contains(err.Error(), "BUILD_TIMEOUT") {
 		t.Fatalf("timeouts beyond the task limit = %v", err)
 	}
+	cfg, err = Load(env(map[string]string{"BUILDKIT_ADDR": "tcp://buildkitd:1234", "WEB_DIR": "/usr/share/deployops/web"}))
+	if err != nil || cfg.Deploy.BuildkitAddr != "tcp://buildkitd:1234" || cfg.API.WebDir != "/usr/share/deployops/web" {
+		t.Fatalf("buildkit and web = %+v, %v", cfg, err)
+	}
+	_, err = Load(env(map[string]string{"BUILDKIT_ADDR": "buildkitd:1234", "WEB_DIR": "web/dist"}))
+	for _, name := range []string{"BUILDKIT_ADDR", "WEB_DIR"} {
+		if err == nil || !strings.Contains(err.Error(), Prefix+name) {
+			t.Errorf("%s not reported: %v", name, err)
+		}
+	}
 }
 
 func TestRoutingConfig(t *testing.T) {
@@ -313,22 +323,59 @@ func TestRoutingConfig(t *testing.T) {
 		"PUBLIC_IPV4": "203.0.113.10, 203.0.113.11", "PUBLIC_IPV6": "2001:db8::10",
 		"TRAEFIK_API_URL": "http://127.0.0.1:8082/", "TRAEFIK_ACME_UPSTREAM": "http://host.docker.internal:8080",
 		"ACME_DIRECTORY_URL": "https://acme-staging-v02.api.letsencrypt.org/directory", "ACME_EMAIL": "ops@example.com",
-		"DNS_RESOLVER": "1.1.1.1:53",
+		"DNS_RESOLVER": "1.1.1.1:53", "TRAEFIK_CONSOLE_ROUTE": "true", "PUBLIC_URL": "https://deploy.example.com",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r = cfg.Routing
-	if len(r.PublicAddrs) != 3 || r.TraefikAPIURL != "http://127.0.0.1:8082" || r.ACMEEmail != "ops@example.com" {
+	if len(r.PublicAddrs) != 3 || !r.ConsoleRoute || r.TraefikAPIURL != "http://127.0.0.1:8082" || r.ACMEEmail != "ops@example.com" {
 		t.Fatalf("overrides %+v", r)
 	}
 	_, err = Load(env(map[string]string{
 		"PUBLIC_IPV4": "2001:db8::1", "PUBLIC_IPV6": "203.0.113.1", "TRAEFIK_API_URL": "ftp://x",
 		"ACME_EMAIL": "nope", "DNS_RESOLVER": "1.1.1.1", "ACME_DIRECTORY_URL": "https://u:p@acme.test/dir",
+		"TRAEFIK_CONSOLE_ROUTE": "true",
 	}))
-	for _, name := range []string{"PUBLIC_IPV4", "PUBLIC_IPV6", "TRAEFIK_API_URL", "ACME_EMAIL", "DNS_RESOLVER", "ACME_DIRECTORY_URL"} {
+	for _, name := range []string{"PUBLIC_IPV4", "PUBLIC_IPV6", "TRAEFIK_API_URL", "ACME_EMAIL", "DNS_RESOLVER", "ACME_DIRECTORY_URL", "TRAEFIK_CONSOLE_ROUTE"} {
 		if err == nil || !strings.Contains(err.Error(), Prefix+name) {
 			t.Errorf("%s not reported: %v", name, err)
+		}
+	}
+}
+
+func TestNotificationsConfig(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := cfg.Notifications
+	if n.SMTP.Host != "" || n.SMTP.Port != 587 || n.SMTP.TLS != SMTPStartTLS || n.TelegramAPIURL != "https://api.telegram.org" || n.AllowInsecureHTTP {
+		t.Fatalf("defaults %+v", n)
+	}
+	cfg, err = Load(env(map[string]string{
+		"SMTP_HOST": "smtp.example.com", "SMTP_PORT": "465", "SMTP_TLS": "tls", "SMTP_FROM": "DeployOps <deployops@example.com>",
+		"SMTP_USERNAME": "deployops", "SMTP_PASSWORD": "smtp-s3cret",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := cfg.Notifications.SMTP; s.Port != 465 || s.TLS != SMTPTLS || s.Password.Reveal() != "smtp-s3cret" {
+		t.Fatalf("smtp %+v", s)
+	}
+	var buf strings.Builder
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("cfg", "config", cfg)
+	if strings.Contains(buf.String(), "smtp-s3cret") {
+		t.Fatal("smtp password logged")
+	}
+	for _, bad := range []map[string]string{
+		{"SMTP_TLS": "ssl"},
+		{"SMTP_HOST": "smtp.example.com"},
+		{"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "a@b.c", "SMTP_TLS": "none", "SMTP_USERNAME": "u", "SMTP_PASSWORD": "p"},
+		{"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "a@b.c", "SMTP_USERNAME": "u"},
+	} {
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("accepted %v", bad)
 		}
 	}
 }

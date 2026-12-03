@@ -20,7 +20,9 @@ import (
 	"deployops/internal/infrastructure/docker"
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/logging"
+	"deployops/internal/metrics"
 	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/auditlog"
 	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
 	"deployops/internal/wiring"
@@ -73,9 +75,10 @@ func run() error {
 		queue.Checker{Client: rdb},
 		wiring.DockerChecker{Client: docker.Client{Bin: cfg.Deploy.DockerBin}},
 	)
+	reg := metrics.NewRegistry()
 	probeSrv := &http.Server{
 		Addr:              cfg.Worker.HealthAddr,
-		Handler:           probe.NewHandler(healthSvc, logger).Routes(),
+		Handler:           probe.NewHandler(healthSvc, logger).Routes(metrics.Handler(reg, cfg.MetricsToken.Reveal())),
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
@@ -107,31 +110,49 @@ func run() error {
 		return fmt.Errorf("traefik directory: %w", err)
 	}
 	dns := wiring.DNSProviders(cfg, pool, keys, logger)
-	certs, err := wiring.Certificates(cfg, pool, keys, dns, routes, taskClient, logger)
+	notifier := wiring.Notifications(cfg, pool, taskClient, keys, logger)
+	certs, err := wiring.Certificates(cfg, pool, keys, dns, routes, taskClient, notifier, logger)
 	if err != nil {
 		return err
 	}
-	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, logger)
+	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, notifier, logger)
 	dockerClient := docker.Client{Bin: cfg.Deploy.DockerBin, Builder: cfg.Deploy.Builder}
+	if a := cfg.Deploy.BuildkitAddr; a != "" {
+		if err := dockerClient.EnsureBuilder(ctx, a); err != nil {
+			logger.Warn("register the BuildKit builder", "error", err)
+		}
+	}
 	if err := dockerClient.CheckBuilder(ctx); err != nil {
 		logger.Warn("BuildKit builder unavailable: builds will fail until it is created (make builder)", "error", err)
 	}
 
 	mux := tasks.NewMux(tasks.Dependencies{
-		Logger:       logger,
-		Sessions:     authSvc,
-		Git:          gitConnections,
-		Webhooks:     wiring.Webhooks(pool, nil, keys, logger).WithDeployer(deployments),
-		Deployments:  deployments,
-		Routing:      routes,
-		Certificates: certs,
-		DNS:          dns,
+		Logger:        logger,
+		Sessions:      authSvc,
+		Git:           gitConnections,
+		Webhooks:      wiring.Webhooks(pool, nil, keys, logger).WithDeployer(deployments),
+		Deployments:   deployments,
+		Routing:       routes,
+		Certificates:  certs,
+		DNS:           dns,
+		Audit:         auditlog.NewService(postgres.NewAudit(pool), cfg.Deploy.AuditRetention, nil),
+		Notifications: notifier,
 	})
 	// Rebuild Traefik's configuration at startup (Traefik may have been
 	// recreated, files edited by hand): ADR-010.
 	if err := routes.Reconcile(ctx); err != nil {
 		logger.Warn("initial routing reconciliation incomplete", "error", err)
 	}
+	mux.Use(tasks.Instrument(reg), tasks.NotifyFailures(notifier, nil))
+	reg.Gauge("deployops_tasks_queued", "Worker tasks by queue and state (pending, active, scheduled, retry).", func() map[string]float64 {
+		out := map[string]float64{}
+		for q, states := range taskClient.QueueSizes() {
+			for state, n := range states {
+				out[metrics.Labels("queue", q, "state", state)] = float64(n)
+			}
+		}
+		return out
+	})
 	if err := taskSrv.Start(mux); err != nil {
 		return fmt.Errorf("start task server: %w", err)
 	}

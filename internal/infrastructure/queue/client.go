@@ -24,7 +24,12 @@ const (
 	TypeCertificateIssue = "certificate:issue"
 	TypeDNSRecords       = "dns:records"
 	TypeDNSCleanup       = "dns:cleanup"
+	// Notifications (ADR-013).
+	TypeNotificationSend = "notification:send"
 )
+
+// NotificationMaxRetry is the number of retries of a notification.
+const NotificationMaxRetry = 8
 
 // DeploymentTimeout bounds one pipeline run (ADR-009).
 const DeploymentTimeout = 45 * time.Minute
@@ -163,4 +168,31 @@ func (c *Client) EnqueueDNSCleanup(ctx context.Context) error {
 		return fmt.Errorf("enqueue dns cleanup: %w", err)
 	}
 	return nil
+}
+
+// EnqueueNotification queues the sending of a notification delivery. The
+// task ID is the delivery ID: queuing it again while it exists is a no-op.
+func (c *Client) EnqueueNotification(ctx context.Context, id uuid.UUID) error {
+	_, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeNotificationSend, []byte(id.String())),
+		asynq.TaskID(TypeNotificationSend+":"+id.String()),
+		asynq.Queue(QueueDefault), asynq.MaxRetry(NotificationMaxRetry), asynq.Timeout(time.Minute))
+	if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {
+		return fmt.Errorf("enqueue notification %s: %w", id, err)
+	}
+	return nil
+}
+
+// QueueSizes reports, per queue and state, the number of tasks waiting
+// (pending, scheduled, retry) or running (active). Unknown queues (no task
+// yet) are reported as empty.
+func (c *Client) QueueSizes() map[string]map[string]int {
+	out := map[string]map[string]int{}
+	for _, q := range []string{QueueCritical, QueueDefault, QueueLow} {
+		sizes := map[string]int{"pending": 0, "active": 0, "scheduled": 0, "retry": 0}
+		if info, err := c.i.GetQueueInfo(q); err == nil {
+			sizes["pending"], sizes["active"], sizes["scheduled"], sizes["retry"] = info.Pending, info.Active, info.Scheduled, info.Retry
+		}
+		out[q] = sizes
+	}
+	return out
 }

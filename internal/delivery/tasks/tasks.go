@@ -13,9 +13,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 
+	"deployops/internal/domain/notification"
 	"deployops/internal/domain/route"
 	"deployops/internal/infrastructure/queue"
+	"deployops/internal/metrics"
 	"deployops/internal/usecase/dnsproviders"
+	"deployops/internal/usecase/notifications"
 	"deployops/internal/usecase/pipeline"
 )
 
@@ -27,6 +30,7 @@ const (
 	TypeRetention            = "retention:prune"
 	TypeRoutingReconcile     = "routing:reconcile"
 	TypeCertificatesRenew    = "certificates:renew"
+	TypeNotificationsCatchUp = "notifications:reconcile"
 )
 
 // SessionPurger deletes ended sessions.
@@ -69,16 +73,30 @@ type DNSRecords interface {
 	CleanupOrphans(ctx context.Context) (int, error)
 }
 
+// AuditPruner applies the audit log retention.
+type AuditPruner interface {
+	Prune(ctx context.Context) (int64, error)
+}
+
+// Notifications delivers notifications (ADR-013).
+type Notifications interface {
+	Deliver(ctx context.Context, id uuid.UUID, final bool) error
+	Reconcile(ctx context.Context) (int, error)
+	Prune(ctx context.Context) (int64, error)
+}
+
 // Dependencies are the use cases the Worker executes.
 type Dependencies struct {
-	Logger       *slog.Logger
-	Sessions     SessionPurger
-	Git          GitVerifier
-	Webhooks     DeliveryProcessor
-	Deployments  Deployments
-	Routing      Routing
-	Certificates Certificates
-	DNS          DNSRecords
+	Logger        *slog.Logger
+	Sessions      SessionPurger
+	Git           GitVerifier
+	Webhooks      DeliveryProcessor
+	Deployments   Deployments
+	Routing       Routing
+	Certificates  Certificates
+	DNS           DNSRecords
+	Audit         AuditPruner
+	Notifications Notifications
 }
 
 // NewMux registers the task handlers.
@@ -121,6 +139,38 @@ func NewMux(deps Dependencies) *asynq.ServeMux {
 	})
 	mux.HandleFunc(TypeRetention, func(ctx context.Context, _ *asynq.Task) error {
 		_, err := deps.Deployments.Prune(ctx)
+		if deps.Audit != nil {
+			n, aerr := deps.Audit.Prune(ctx)
+			deps.Logger.InfoContext(ctx, "audit log retention applied", "deleted", n)
+			err = errors.Join(err, aerr)
+		}
+		if deps.Notifications != nil {
+			n, nerr := deps.Notifications.Prune(ctx)
+			deps.Logger.InfoContext(ctx, "notification deliveries pruned", "deleted", n)
+			err = errors.Join(err, nerr)
+		}
+		return err
+	})
+	mux.HandleFunc(queue.TypeNotificationSend, func(ctx context.Context, t *asynq.Task) error {
+		id, err := queue.TaskUUID(t)
+		if err != nil {
+			return err
+		}
+		retried, _ := asynq.GetRetryCount(ctx)
+		maxRetry, _ := asynq.GetMaxRetry(ctx)
+		if err := deps.Notifications.Deliver(ctx, id, retried >= maxRetry); err != nil {
+			if errors.Is(err, notifications.ErrPermanent) {
+				return fmt.Errorf("%w: %w", asynq.SkipRetry, err)
+			}
+			return err
+		}
+		return nil
+	})
+	mux.HandleFunc(TypeNotificationsCatchUp, func(ctx context.Context, _ *asynq.Task) error {
+		n, err := deps.Notifications.Reconcile(ctx)
+		if n > 0 {
+			deps.Logger.InfoContext(ctx, "pending notifications queued again", "count", n)
+		}
 		return err
 	})
 	mux.HandleFunc(queue.TypeRoutingSync, func(ctx context.Context, t *asynq.Task) error {
@@ -246,5 +296,83 @@ func Periodic() []queue.Periodic {
 			asynq.Timeout(5 * time.Minute),
 			asynq.Unique(50 * time.Minute),
 		},
+	}, {
+		// Lost notification tasks (ADR-013).
+		Cron: "@every 10m",
+		Task: asynq.NewTask(TypeNotificationsCatchUp, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueLow),
+			asynq.MaxRetry(0),
+			asynq.Timeout(2 * time.Minute),
+			asynq.Unique(9 * time.Minute),
+		},
 	}}
+}
+
+// Notifier publishes notification events (ADR-013).
+type Notifier interface {
+	Publish(ctx context.Context, e notification.Event)
+}
+
+// taskLabels names the scheduled tasks in notifications.
+var taskLabels = map[string]string{
+	TypeSessionPurge:         "purge des sessions",
+	TypeGitVerifyConnections: "vérification des connexions Git",
+	TypeDeploymentReconcile:  "réconciliation des déploiements",
+	TypeRetention:            "rétention (images, journaux, audit)",
+	TypeRoutingReconcile:     "réconciliation du routage Traefik",
+	TypeCertificatesRenew:    "renouvellement des certificats",
+	queue.TypeDNSCleanup:     "nettoyage des enregistrements DNS",
+	TypeNotificationsCatchUp: "reprise des notifications",
+}
+
+// NotifyFailures publishes task.failed when a scheduled task fails for the
+// last time (no retry left), at most once a day per task type. The error
+// itself stays in the Worker logs: it is not sent to third parties.
+func NotifyFailures(n Notifier, now func() time.Time) asynq.MiddlewareFunc {
+	if now == nil {
+		now = time.Now
+	}
+	return func(next asynq.Handler) asynq.Handler {
+		return asynq.HandlerFunc(func(ctx context.Context, t *asynq.Task) error {
+			err := next.ProcessTask(ctx, t)
+			label, scheduled := taskLabels[t.Type()]
+			if err == nil || !scheduled || n == nil {
+				return err
+			}
+			retried, _ := asynq.GetRetryCount(ctx)
+			maxRetry, _ := asynq.GetMaxRetry(ctx)
+			if retried < maxRetry && !errors.Is(err, asynq.SkipRetry) {
+				return err
+			}
+			day := now().UTC().Format(time.DateOnly)
+			n.Publish(ctx, notification.Event{
+				Type:  notification.TaskFailed,
+				Title: "Tâche planifiée en échec : " + label,
+				Text: fmt.Sprintf("La tâche %s (%s) a échoué après %d tentative(s). Le détail figure dans les journaux du Worker.",
+					label, t.Type(), retried+1),
+				DedupKey: string(notification.TaskFailed) + ":" + t.Type() + ":" + day,
+			})
+			return err
+		})
+	}
+}
+
+// Instrument records the duration and outcome of every task (§17).
+func Instrument(reg *metrics.Registry) asynq.MiddlewareFunc {
+	processed := reg.Counter("deployops_tasks_processed_total", "Worker tasks by type and result.")
+	duration := reg.Histogram("deployops_task_duration_seconds", "Worker task duration by type.", metrics.DefaultBuckets)
+	return func(next asynq.Handler) asynq.Handler {
+		return asynq.HandlerFunc(func(ctx context.Context, t *asynq.Task) error {
+			start := time.Now()
+			err := next.ProcessTask(ctx, t)
+			result := "success"
+			if err != nil {
+				result = "failure"
+			}
+			processed.Inc(metrics.Labels("type", t.Type(), "result", result))
+			duration.Observe(metrics.Labels("type", t.Type()), time.Since(start).Seconds())
+			return err
+		})
+	}
 }

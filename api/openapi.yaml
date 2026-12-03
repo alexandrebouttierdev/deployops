@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployOps API
-  version: 0.9.0
+  version: 0.11.0
   description: |
     API REST de DeployOps. Les ressources métier sont exposées sous `/api/v1`.
     Les endpoints `/health` et `/ready` sont des sondes d'infrastructure,
@@ -27,7 +27,9 @@ tags:
   - name: probes
     description: Sondes de santé
   - name: auth
-    description: Connexion, session et utilisateur courant
+    description: Connexion, session, utilisateur courant et mot de passe
+  - name: users
+    description: Comptes, rôles, liens d'activation et de réinitialisation (ADR-015)
   - name: git
     description: Connexions GitHub et GitLab, dépôts et branches (ADR-006)
   - name: applications
@@ -40,6 +42,10 @@ tags:
     description: Domaines, DNS Cloudflare et certificats (ADR-010, ADR-011)
   - name: security
     description: Politiques de sécurité, rapports des scanners, SBOM et Security Gate (ADR-012)
+  - name: audit
+    description: Journal d'audit des actions sensibles
+  - name: notifications
+    description: Canaux Gotify, Telegram, e-mail et webhooks (ADR-013)
 paths:
   /health:
     get:
@@ -171,6 +177,225 @@ paths:
                 $ref: "#/components/schemas/CurrentUser"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/password:
+    put:
+      tags: [auth]
+      operationId: changePassword
+      summary: Change le mot de passe de l'utilisateur courant
+      description: |
+        Vérifie le mot de passe actuel, applique la politique (12 à 128
+        caractères) et révoque toutes les autres sessions de l'utilisateur ;
+        la session courante reste ouverte. Limité par utilisateur.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Mot de passe changé
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/password-link/inspect:
+    post:
+      tags: [auth]
+      operationId: inspectPasswordLink
+      summary: Vérifie un lien d'activation ou de réinitialisation
+      description: |
+        Public : la personne qui ouvre le lien n'a pas de session. Le jeton
+        voyage dans le corps (le lien le porte dans le fragment d'URL, jamais
+        envoyé au serveur). Un lien inconnu, utilisé, remplacé, expiré ou d'un
+        compte désactivé reçoit la même réponse `404`. Limité par adresse IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordLinkToken"
+      responses:
+        "200":
+          description: Lien utilisable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordLinkInfo"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/password-link:
+    post:
+      tags: [auth]
+      operationId: setPasswordWithLink
+      summary: Choisit un mot de passe avec un lien
+      description: |
+        Public, authentifié par le lien. Le lien est consommé (usage unique),
+        le compte est activé et toutes ses sessions sont révoquées. Aucune
+        session n'est ouverte : l'utilisateur se connecte ensuite.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPasswordRequest"
+      responses:
+        "204":
+          description: Mot de passe enregistré
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/CrossOriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: Liste les comptes
+      description: Permission `users:manage`.
+      responses:
+        "200":
+          description: Comptes, triés par adresse e-mail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Account"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [users]
+      operationId: inviteUser
+      summary: Invite un utilisateur
+      description: |
+        Permission `users:manage`. Crée un compte sans mot de passe et renvoie
+        son lien d'activation (72 heures, usage unique), **affiché une seule
+        fois** : seul son condensat SHA-256 est enregistré. L'administrateur le
+        transmet à la personne par un canal sûr.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteUserRequest"
+      responses:
+        "201":
+          description: Compte créé, lien d'activation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordLink"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: Change le rôle ou l'état d'un compte
+      description: |
+        Permission `users:manage`. Un champ absent est conservé. Désactiver un
+        compte révoque ses sessions. `409` si l'administrateur modifie son
+        propre rôle ou se désactive, ou si aucun administrateur actif ne
+        resterait.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Compte modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Supprime un compte
+      description: |
+        Permission `users:manage`. Les actions passées restent au journal
+        d'audit avec l'adresse e-mail. `409` pour son propre compte ou le
+        dernier administrateur actif.
+      responses:
+        "204":
+          description: Compte supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/users/{id}/password-link:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [users]
+      operationId: issuePasswordLink
+      summary: Crée un nouveau lien pour un compte
+      description: |
+        Permission `users:manage`. Lien d'activation pour un compte jamais
+        activé, de réinitialisation sinon ; il remplace les liens non utilisés.
+        Le mot de passe actuel reste valable jusqu'à l'utilisation du lien.
+        `409` pour un compte désactivé.
+      responses:
+        "201":
+          description: Nouveau lien, affiché une seule fois
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordLink"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/v1/git-connections:
     get:
       tags: [git]
@@ -1557,6 +1782,264 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/notification-channels:
+    get:
+      tags: [notifications]
+      operationId: listNotificationChannels
+      summary: Canaux de notification
+      description: |
+        Permission `settings:manage` (administrateurs). Les secrets (jetons,
+        clés de signature) ne sont jamais renvoyés : seul `has_secret` indique
+        qu'un secret est enregistré.
+      responses:
+        "200":
+          description: Canaux triés par nom
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, email_enabled, events]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/NotificationChannel"
+                  email_enabled:
+                    type: boolean
+                    description: Un serveur SMTP est configuré (`DEPLOYOPS_SMTP_HOST`).
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/NotificationEvent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [notifications]
+      operationId: createNotificationChannel
+      summary: Ajoute un canal
+      description: |
+        Permission `settings:manage`. Le secret est chiffré au repos
+        (ADR-005). Réglages et secret par type :
+        `gotify` (`settings.url`, secret = jeton d'application),
+        `telegram` (`settings.chat_id`, secret = jeton du bot),
+        `email` (`settings.recipients`, sans secret, serveur SMTP global),
+        `webhook` (`settings.url` HTTPS, secret = clé de signature HMAC-SHA256
+        d'au moins 16 caractères).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationChannelInput"
+      responses:
+        "201":
+          description: Canal créé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationChannel"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/notification-channels/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    patch:
+      tags: [notifications]
+      operationId: updateNotificationChannel
+      summary: Modifie un canal
+      description: |
+        Permission `settings:manage`. Le type ne change pas ; un secret vide
+        conserve le secret actuel ; `enabled` absent conserve l'état.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationChannelInput"
+      responses:
+        "200":
+          description: Canal modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationChannel"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [notifications]
+      operationId: deleteNotificationChannel
+      summary: Supprime un canal et ses livraisons
+      responses:
+        "204":
+          description: Canal supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/notification-channels/{id}/test:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    post:
+      tags: [notifications]
+      operationId: testNotificationChannel
+      summary: Envoie une notification de test
+      description: |
+        Permission `settings:manage`. Envoi immédiat (30 secondes au plus) ;
+        le résultat est dans `last_status` et `last_error` du canal renvoyé.
+      responses:
+        "200":
+          description: Canal avec le résultat de l'envoi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationChannel"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/notification-channels/{id}/deliveries:
+    parameters:
+      - $ref: "#/components/parameters/ResourceID"
+    get:
+      tags: [notifications]
+      operationId: listNotificationDeliveries
+      summary: Dernières livraisons d'un canal
+      description: Permission `settings:manage`. Les livraisons sont conservées 30 jours.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Livraisons, plus récentes d'abord
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/NotificationDelivery"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/audit-logs:
+    get:
+      tags: [audit]
+      operationId: listAuditLogs
+      summary: Journal d'audit des actions sensibles
+      description: |
+        Permission `audit:read` (administrateurs). Chaque modification par
+        l'API et chaque tentative de connexion sont enregistrées : acteur,
+        action, ressource, résultat, adresse IP, identifiant de requête.
+        Les corps de requête ne sont jamais enregistrés (ni mot de passe, ni
+        valeur de variable). Plus récentes d'abord.
+      parameters:
+        - name: action
+          in: query
+          description: Action exacte (`variable.set`) ou préfixe (`variable`).
+          schema:
+            type: string
+        - name: actor_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: resource_type
+          in: query
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Page"
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Une page d'entrées
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, per_page, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEntry"
+                  page:
+                    type: integer
+                  per_page:
+                    type: integer
+                  total:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /metrics:
+    get:
+      tags: [probes]
+      operationId: getMetrics
+      summary: Métriques techniques (format Prometheus)
+      description: |
+        Désactivé (404) tant que `DEPLOYOPS_METRICS_TOKEN` n'est pas défini.
+        Requêtes et latences HTTP par route, côté API ; durées, résultats
+        et files d'attente des tâches sur le serveur de sondes du Worker
+        (`DEPLOYOPS_WORKER_HEALTH_ADDR`).
+      security:
+        - metricsToken: []
+      responses:
+        "200":
+          description: Métriques au format texte Prometheus 0.0.4
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          description: Jeton absent ou incorrect
+        "404":
+          description: Métriques désactivées
 components:
   parameters:
     EnvironmentName:
@@ -1589,6 +2072,10 @@ components:
         maximum: 100
         default: 30
   securitySchemes:
+    metricsToken:
+      type: http
+      scheme: bearer
+      description: Jeton `DEPLOYOPS_METRICS_TOKEN` (collecte des métriques).
     sessionCookie:
       type: apiKey
       in: cookie
@@ -1674,6 +2161,117 @@ components:
         role:
           $ref: "#/components/schemas/Role"
         created_at:
+          type: string
+          format: date-time
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+          maxLength: 1024
+        new_password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+    PasswordLinkToken:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: Jeton du lien (fragment de l'URL).
+    SetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+    PasswordLinkPurpose:
+      type: string
+      enum: [activation, reset]
+    PasswordLinkInfo:
+      type: object
+      required: [email, purpose, expires_at]
+      properties:
+        email:
+          type: string
+          format: email
+        purpose:
+          $ref: "#/components/schemas/PasswordLinkPurpose"
+        expires_at:
+          type: string
+          format: date-time
+    InviteUserRequest:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        role:
+          $ref: "#/components/schemas/Role"
+    UpdateUserRequest:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        disabled:
+          type: boolean
+    Account:
+      type: object
+      required: [id, email, role, activated, disabled, disabled_at, link_expires_at, link_expired, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/Role"
+        activated:
+          type: boolean
+          description: Faux tant que la personne invitée n'a pas choisi de mot de passe.
+        disabled:
+          type: boolean
+        disabled_at:
+          type: [string, "null"]
+          format: date-time
+        link_expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Expiration du dernier lien non utilisé (éventuellement passée).
+        link_expired:
+          type: boolean
+          description: Vrai si ce lien existe et a expiré, selon l'horloge du serveur.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    PasswordLink:
+      type: object
+      required: [user, purpose, url, expires_at]
+      properties:
+        user:
+          $ref: "#/components/schemas/Account"
+        purpose:
+          $ref: "#/components/schemas/PasswordLinkPurpose"
+        url:
+          type: string
+          format: uri
+          description: Lien à transmettre ; le jeton est dans le fragment. Affiché une seule fois.
+        expires_at:
           type: string
           format: date-time
     CurrentUser:
@@ -2253,6 +2851,113 @@ components:
         next_attempt_at:
           type: [string, "null"]
           format: date-time
+    NotificationEvent:
+      type: string
+      enum: [deployment.succeeded, deployment.failed, deployment.blocked, certificate.expiring, certificate.failed, task.failed]
+    NotificationSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Serveur Gotify ou URL du webhook (HTTPS).
+        chat_id:
+          type: string
+          description: Conversation Telegram (identifiant numérique ou `@canal`).
+        recipients:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            format: email
+    NotificationChannelInput:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [gotify, telegram, email, webhook]
+        name:
+          type: string
+          maxLength: 100
+        settings:
+          $ref: "#/components/schemas/NotificationSettings"
+        events:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/NotificationEvent"
+        enabled:
+          type: boolean
+        secret:
+          type: string
+          writeOnly: true
+          maxLength: 256
+    NotificationChannel:
+      type: object
+      required: [id, kind, name, settings, events, enabled, has_secret, last_status, last_error, last_sent_at, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [gotify, telegram, email, webhook]
+        name:
+          type: string
+        settings:
+          $ref: "#/components/schemas/NotificationSettings"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationEvent"
+        enabled:
+          type: boolean
+        has_secret:
+          type: boolean
+        last_status:
+          type: string
+          enum: ["", ok, failed]
+        last_error:
+          type: string
+        last_sent_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    NotificationDelivery:
+      type: object
+      required: [id, event, title, status, attempts, last_error, occurred_at, created_at, sent_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event:
+          type: string
+          description: Type d'événement (ou `test`).
+        title:
+          type: string
+        status:
+          type: string
+          enum: [pending, sent, failed, skipped]
+        attempts:
+          type: integer
+        last_error:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        sent_at:
+          type: [string, "null"]
+          format: date-time
     DNSProvider:
       type: object
       required: [id, kind, name, status, last_error, last_verified_at, created_at]
@@ -2395,6 +3100,41 @@ components:
           type: string
         reference:
           type: string
+    AuditEntry:
+      type: object
+      required: [id, occurred_at, actor_id, actor_email, action, resource_type, resource_id, outcome, status_code, client_ip, request_id, details]
+      properties:
+        id:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        actor_id:
+          type: [string, "null"]
+          format: uuid
+        actor_email:
+          type: string
+          description: Conservé après la suppression de l'utilisateur ; adresse tentée pour une connexion refusée.
+        action:
+          type: string
+          examples: [auth.login, application.delete, variable.set]
+        resource_type:
+          type: string
+        resource_id:
+          type: string
+        outcome:
+          type: string
+          enum: [success, denied, failure]
+        status_code:
+          type: integer
+        client_ip:
+          type: string
+        request_id:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: string
   responses:
     NotFound:
       description: Ressource introuvable (`NOT_FOUND`)

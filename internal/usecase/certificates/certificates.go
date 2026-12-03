@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"deployops/internal/domain/notification"
 	"deployops/internal/domain/route"
 	"deployops/internal/usecase/dnsproviders"
 )
@@ -28,6 +29,7 @@ import (
 type Store interface {
 	GetDomain(ctx context.Context, id uuid.UUID) (route.Domain, error)
 	ListCertificatesToIssue(ctx context.Context, now time.Time, renewBefore time.Duration, limit int) ([]uuid.UUID, error)
+	ListExpiringCertificates(ctx context.Context, before time.Time, limit int) ([]route.ExpiringCertificate, error)
 	StoreIssuedCertificate(ctx context.Context, domainID uuid.UUID, c route.IssuedCertificate, encryptedKey []byte, at time.Time) error
 	RecordCertificateFailure(ctx context.Context, domainID uuid.UUID, lastError string, now time.Time, next func(failures int) time.Time) (int, error)
 	GetACMEAccount(ctx context.Context, directoryURL string) (route.ACMEAccount, error)
@@ -85,6 +87,11 @@ type Queue interface {
 	EnqueueCertificate(ctx context.Context, domainID uuid.UUID) error
 }
 
+// Notifier publishes notification events (ADR-013).
+type Notifier interface {
+	Publish(ctx context.Context, e notification.Event)
+}
+
 // Cipher encrypts keys at rest (ADR-005).
 type Cipher interface {
 	Encrypt(plaintext []byte, context string) ([]byte, error)
@@ -109,8 +116,10 @@ type Deps struct {
 	Routing Routing
 	Queue   Queue
 	Cipher  Cipher
-	Logger  *slog.Logger
-	Now     func() time.Time
+	// Notifier is optional (Worker only).
+	Notifier Notifier
+	Logger   *slog.Logger
+	Now      func() time.Time
 }
 
 // Service is the certificate use case.
@@ -161,6 +170,15 @@ func (s *Service) Issue(ctx context.Context, domainID uuid.UUID) error {
 		summary := Summarize(err)
 		n, recErr := s.Store.RecordCertificateFailure(ctx, d.ID, summary, now, func(f int) time.Time { return now.Add(route.RetryDelay(f)) })
 		s.Logger.Warn("certificate issuance failed", "domain_id", d.ID, "hostname", d.Hostname, "failures", n, "error", summary)
+		// At most one notification per domain and day despite retries.
+		s.notify(ctx, notification.Event{
+			Type:  notification.CertificateFailed,
+			Title: "Certificat en échec : " + d.Hostname,
+			Text: fmt.Sprintf("L'émission du certificat de %s a échoué (tentative %d) : %s\nLe certificat précédent reste servi tant qu'il est valide.",
+				d.Hostname, n, summary),
+			Link:     "/applications/" + d.ApplicationID.String(),
+			DedupKey: "certificate.failed:" + d.ID.String() + ":" + now.UTC().Format(time.DateOnly),
+		})
 		return errors.Join(fmt.Errorf("certificate of %s: %w", d.Hostname, err), recErr)
 	}
 	enc, err := s.Cipher.Encrypt(cert.KeyPEM, route.CertificateKeyContext(d.ID))
@@ -253,7 +271,42 @@ func (s *Service) RenewDue(ctx context.Context) (int, error) {
 			errs = append(errs, err)
 		}
 	}
+	s.warnExpiring(ctx, now)
 	return len(ids), errors.Join(errs...)
+}
+
+// ExpiryWarning is how long before expiry a certificate is notified.
+const ExpiryWarning = 14 * 24 * time.Hour
+
+// warnExpiring notifies, once a day per domain, the certificates that
+// expire within ExpiryWarning (their renewal keeps failing).
+func (s *Service) warnExpiring(ctx context.Context, now time.Time) {
+	if s.Notifier == nil {
+		return
+	}
+	certs, err := s.Store.ListExpiringCertificates(ctx, now.Add(ExpiryWarning), 100)
+	if err != nil {
+		s.Logger.Warn("list expiring certificates", "error", err)
+		return
+	}
+	for _, c := range certs {
+		text := fmt.Sprintf("Le certificat de %s expire le %s.", c.Hostname, c.NotAfter.UTC().Format("02/01/2006 15:04 UTC"))
+		if !c.NotAfter.After(now) {
+			text = fmt.Sprintf("Le certificat de %s a expiré le %s.", c.Hostname, c.NotAfter.UTC().Format("02/01/2006 15:04 UTC"))
+		}
+		s.notify(ctx, notification.Event{
+			Type:     notification.CertificateExpiring,
+			Title:    "Certificat bientôt expiré : " + c.Hostname,
+			Text:     text + " Son renouvellement automatique n'a pas encore réussi.",
+			DedupKey: "certificate.expiring:" + c.DomainID.String() + ":" + now.UTC().Format(time.DateOnly),
+		})
+	}
+}
+
+func (s *Service) notify(ctx context.Context, e notification.Event) {
+	if s.Notifier != nil {
+		s.Notifier.Publish(ctx, e)
+	}
 }
 
 var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,255}$`)

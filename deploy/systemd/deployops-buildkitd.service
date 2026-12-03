@@ -1,0 +1,24 @@
+# Démon de build rootless et non privilégié (ADR-008, ADR-014), joint par le
+# Worker sur 127.0.0.1:12340 (DEPLOYOPS_BUILDKIT_ADDR).
+[Unit]
+Description=DeployOps BuildKit
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f deployops-buildkitd
+ExecStart=/usr/bin/docker run --rm --name deployops-buildkitd \
+  --publish 127.0.0.1:12340:1234 \
+  --memory 4g --cpus 2 --pids-limit 4096 \
+  --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+  --volume deployops-buildkitd-cache:/home/user/.local/share/buildkit \
+  moby/buildkit:v0.35.0-rootless \
+  --addr tcp://0.0.0.0:1234 --oci-worker-no-process-sandbox \
+  --oci-worker-gc --oci-worker-gc-keepstorage 10000
+ExecStop=/usr/bin/docker stop deployops-buildkitd
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

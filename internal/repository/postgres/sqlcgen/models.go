@@ -63,6 +63,21 @@ type ApplicationEnvironment struct {
 	UpdatedAt     time.Time
 }
 
+type AuditLog struct {
+	ID           int64
+	OccurredAt   time.Time
+	ActorID      uuid.NullUUID
+	ActorEmail   string
+	Action       string
+	ResourceType string
+	ResourceID   string
+	Outcome      string
+	StatusCode   int32
+	ClientIp     string
+	RequestID    string
+	Details      []byte
+}
+
 type Certificate struct {
 	DomainID            uuid.UUID
 	Status              string
@@ -189,6 +204,36 @@ type GitConnection struct {
 	UpdatedAt         time.Time
 }
 
+type NotificationChannel struct {
+	ID              uuid.UUID
+	Kind            string
+	Name            string
+	Settings        []byte
+	EncryptedSecret []byte
+	Events          []string
+	Enabled         bool
+	LastStatus      string
+	LastError       string
+	LastSentAt      *time.Time
+	CreatedBy       uuid.NullUUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type NotificationDelivery struct {
+	ID        uuid.UUID
+	ChannelID uuid.UUID
+	EventType string
+	Payload   []byte
+	DedupKey  string
+	Status    string
+	Attempts  int32
+	LastError string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	SentAt    *time.Time
+}
+
 type Repository struct {
 	ID              uuid.UUID
 	GitConnectionID uuid.UUID
@@ -251,10 +296,22 @@ type Session struct {
 type User struct {
 	ID           uuid.UUID
 	Email        string
-	PasswordHash string
+	PasswordHash *string
 	Role         string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	DisabledAt   *time.Time
+}
+
+type UserPasswordToken struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Purpose   string
+	TokenHash []byte
+	CreatedBy uuid.NullUUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
 }
 
 type WebhookDelivery struct {

@@ -81,6 +81,42 @@ func TestRenderCoreGolden(t *testing.T) {
 	}
 }
 
+func TestRenderCoreConsoleGolden(t *testing.T) {
+	got, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", API: true, Console: "deploy.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "core-console.yaml", got)
+	if _, err := Validate(got, mount); err != nil {
+		t.Fatalf("generated file does not validate: %v", err)
+	}
+	for _, c := range []Core{
+		{Console: "deploy.example.com"},
+		{ACMEUpstream: "http://api:8080", Console: "*.example.com"},
+		{ACMEUpstream: "http://api:8080", Console: "deploy.example.com`) || Host(`x"},
+	} {
+		if _, err := RenderCore(c); err == nil {
+			t.Errorf("console %+v accepted", c)
+		}
+	}
+}
+
+func TestValidateRejectsForeignResolver(t *testing.T) {
+	got, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", Console: "deploy.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tamper := range [][2]string{
+		{`"certResolver": "console"`, `"certResolver": "other"`},
+		{`"deployops-console-https"`, `"dop-app-https"`},
+	} {
+		bad := strings.Replace(string(got), tamper[0], tamper[1], 1)
+		if _, err := Validate([]byte(bad), mount); err == nil {
+			t.Errorf("%s accepted", tamper[1])
+		}
+	}
+}
+
 func TestRenderRejectsInvalidInput(t *testing.T) {
 	cases := map[string]Site{
 		"project":       {Project: "shop"},

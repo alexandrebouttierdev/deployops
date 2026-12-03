@@ -110,6 +110,58 @@ jobs:
       - name: Build
         run: pnpm build
 
+  browser:
+    name: Parcours navigateur (Playwright)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: deployops
+          POSTGRES_PASSWORD: deployops
+          POSTGRES_DB: deployops_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U deployops -d deployops_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:8.12.0-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # Identifiants jetables du conteneur de service : aucun secret externe.
+      DEPLOYOPS_TEST_DATABASE_URL: postgres://deployops:deployops@127.0.0.1:5432/deployops_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Installation
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Parcours critiques
+        run: make test-browser
+
   pipeline:
     name: Pipeline (Docker, BuildKit)
     runs-on: ubuntu-24.04
@@ -167,6 +219,78 @@ jobs:
 
       - name: HTTP-01, DNS-01 et wildcard contre Pebble
         run: make test-acme
+
+  repository-security:
+    name: Sécurité du dépôt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Tout l'historique : Gitleaks analyse chaque commit.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: govulncheck, Gitleaks et pnpm audit
+        run: make security-scan
+
+  delivery:
+    name: Livraison (image, installation Compose)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint (Dockerfile, scripts, Compose)
+        run: make image-lint
+
+      - name: Image de livraison
+        run: make image
+
+      - name: Analyse de l'image (Trivy)
+        run: make image-scan
+
+      # BuildKit rootless du Compose de production (ADR-008).
+      - name: Autoriser les espaces de noms utilisateur
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Installation, sauvegarde et restauration
+        run: make test-install
+
+  native:
+    name: Installation native (systemd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image de livraison (source des binaires)
+        run: make image
+
+      # BuildKit rootless (ADR-008).
+      - name: Autoriser les espaces de noms utilisateur
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Le runner est une VM jetable : le test y installe DeployOps comme le
+      # guide (paquets, utilisateur, unités systemd, ports 80/443).
+      - name: Installation, console, sauvegarde, mise à jour, redémarrage
+        run: make test-native
 
   openapi:
     name: Contrat OpenAPI

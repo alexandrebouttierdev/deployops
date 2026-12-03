@@ -1,0 +1,51 @@
+# Worker de DeployOps, installation native (ADR-014).
+# Le groupe docker donne l'équivalent de root sur l'hôte (ADR-008) : seul le
+# Worker le reçoit, jamais l'API.
+[Unit]
+Description=DeployOps Worker
+Documentation=file:///usr/local/share/doc/deployops/installation/native.md
+Wants=network-online.target
+After=network-online.target docker.service postgresql.service redis-server.service deployops-api.service deployops-buildkitd.service deployops-traefik.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=deployops
+Group=deployops
+SupplementaryGroups=docker
+EnvironmentFile=/etc/deployops/deployops.env
+Environment=HOME=/var/lib/deployops/home
+ExecStartPre=/usr/bin/install -d -m 0700 /var/lib/deployops/home
+ExecStart=/usr/local/bin/deployops-worker
+Restart=on-failure
+RestartSec=5s
+# Laisse le temps aux tâches en cours de se terminer (WORKER_SHUTDOWN_TIMEOUT).
+TimeoutStopSec=60s
+KillMode=mixed
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/deployops
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

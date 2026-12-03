@@ -79,6 +79,7 @@ type Service struct {
 	routing  Routing
 	scanner  Scanner
 	security SecurityStore
+	notifier Notifier
 	opts     Options
 	builds   chan struct{}
 }
@@ -102,6 +103,9 @@ type Deps struct {
 	// scan step is skipped when either is nil.
 	Scanner  Scanner
 	Security SecurityStore
+	// Notifier publishes the outcome of deployments (Worker only,
+	// optional).
+	Notifier Notifier
 }
 
 // NewService assembles the use case.
@@ -109,7 +113,7 @@ func NewService(d Deps, opts Options) *Service {
 	opts = opts.withDefaults()
 	return &Service{
 		store: d.Store, apps: d.Applications, git: d.Git, vars: d.Variables, sources: d.Sources,
-		engine: d.Engine, prober: d.Prober, queue: d.Queue, logger: d.Logger, routing: d.Routing, scanner: d.Scanner, security: d.Security, opts: opts,
+		engine: d.Engine, prober: d.Prober, queue: d.Queue, logger: d.Logger, routing: d.Routing, scanner: d.Scanner, security: d.Security, notifier: d.Notifier, opts: opts,
 		builds: make(chan struct{}, opts.BuildConcurrency),
 	}
 }

@@ -4,10 +4,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -21,10 +23,13 @@ import (
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/infrastructure/ratelimit"
 	"deployops/internal/logging"
+	"deployops/internal/metrics"
 	"deployops/internal/repository/postgres"
+	"deployops/internal/usecase/auditlog"
 	"deployops/internal/usecase/auth"
 	"deployops/internal/usecase/health"
 	"deployops/internal/usecase/scans"
+	"deployops/internal/usecase/users"
 	"deployops/internal/wiring"
 )
 
@@ -45,6 +50,8 @@ const usage = `Usage:
                                          (password read from standard input)
   deployops-api generate-encryption-key  print a new random encryption key
   deployops-api reencrypt                re-encrypt secrets with the current key
+  deployops-api migrate [up|status]      apply the database migrations (default up)
+  deployops-api verify-secrets           check that the key decrypts every secret
 `
 
 func main() {
@@ -52,6 +59,10 @@ func main() {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "create-admin":
 		err = runCreateAdmin(os.Args[2:], os.Stdin, os.Stderr)
+	case len(os.Args) > 1 && os.Args[1] == "migrate":
+		err = runMigrate(os.Args[2:], os.Stdout)
+	case len(os.Args) == 2 && os.Args[1] == "verify-secrets":
+		err = runVerifySecrets(os.Stdout)
 	case len(os.Args) == 2 && os.Args[1] == "reencrypt":
 		err = runReencrypt(os.Stdout)
 	case len(os.Args) == 2 && os.Args[1] == "generate-encryption-key":
@@ -109,10 +120,12 @@ func run() error {
 		queue.Checker{Client: rdb},
 	)
 
+	// One hasher: its semaphore bounds every Argon2id computation.
+	hasher := password.NewHasher(password.DefaultParams, cfg.Auth.HashConcurrency)
 	authSvc := auth.NewService(
 		postgres.NewUsers(pool),
 		postgres.NewSessions(pool),
-		password.NewHasher(password.DefaultParams, cfg.Auth.HashConcurrency),
+		hasher,
 		logger.With("component", "auth"),
 		auth.Options{
 			Policy:       session.Policy{TTL: cfg.Auth.SessionTTL, IdleTimeout: cfg.Auth.SessionIdleTimeout},
@@ -144,9 +157,16 @@ func run() error {
 		}
 	}()
 	// The API only serves HTTP-01 answers: no issuer, DNS or routing.
-	challenges, err := wiring.Certificates(cfg, pool, keys, nil, nil, nil, logger)
+	challenges, err := wiring.Certificates(cfg, pool, keys, nil, nil, nil, nil, logger)
 	if err != nil {
 		return err
+	}
+	var web fs.FS
+	if d := cfg.API.WebDir; d != "" {
+		if _, err := os.Stat(filepath.Join(d, "index.html")); err != nil {
+			return fmt.Errorf("web interface: %w", err)
+		}
+		web = os.DirFS(d)
 	}
 	router, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:         logger,
@@ -156,10 +176,18 @@ func run() error {
 		GitConnections: gitConnections,
 		Applications:   wiring.Applications(pool, gitConnections, logger),
 		EnvVars:        envVars,
-		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, nil, logger),
+		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, nil, nil, logger),
 		Domains:        wiring.Domains(cfg, pool, tasks, logger),
 		DNSProviders:   wiring.DNSProviders(cfg, pool, keys, logger),
-		Challenges:     challenges,
+		Notifications:  wiring.Notifications(cfg, pool, nil, keys, logger),
+		Users: users.NewService(postgres.NewUsers(pool), hasher, logger.With("component", "users"), users.Options{
+			PublicURL: cfg.PublicURL, Limiter: ratelimit.New(loginIPBurst, loginIPEvery),
+		}),
+		Challenges:   challenges,
+		Audit:        postgres.NewAudit(pool),
+		Metrics:      metrics.NewRegistry(),
+		MetricsToken: cfg.MetricsToken.Reveal(),
+		AuditLog:     auditlog.NewService(postgres.NewAudit(pool), cfg.Deploy.AuditRetention, nil),
 		Security: scans.NewService(postgres.NewSecurity(pool), postgres.NewApplications(pool), postgres.NewDeployments(pool),
 			cfg.Deploy.DataDir, nil),
 		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),
@@ -167,6 +195,7 @@ func run() error {
 		PublicURL:      cfg.PublicURL,
 		TrustedProxies: cfg.API.TrustedProxies,
 		TrustedOrigins: origins,
+		Web:            web,
 	})
 	if err != nil {
 		return err

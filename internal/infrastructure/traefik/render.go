@@ -56,6 +56,10 @@ type Core struct {
 	ACMEUpstream string
 	// API exposes Traefik's API on the private "traefik" entrypoint.
 	API bool
+	// Console is the hostname of the DeployOps console, routed to
+	// ACMEUpstream over HTTPS with a certificate from ConsoleResolver;
+	// empty when the console is exposed otherwise (ADR-014).
+	Console string
 }
 
 var (
@@ -192,8 +196,16 @@ func checkRoute(r Route) error {
 	return nil
 }
 
+// Console routers and middleware (ADR-014).
+const (
+	consoleHTTPS    = "deployops-console-https"
+	consoleHTTP     = "deployops-console-http"
+	consoleRedirect = "deployops-console-redirect"
+)
+
 // RenderCore returns the shared file: HTTP-01 challenges routed to the
-// DeployOps API and Traefik's API on its private entrypoint.
+// DeployOps API, Traefik's API on its private entrypoint and, optionally, the
+// console.
 func RenderCore(core Core) ([]byte, error) {
 	cfg := Config{HTTP: &HTTPConfig{Routers: map[string]Router{}}}
 	if core.API {
@@ -212,6 +224,21 @@ func RenderCore(core Core) ([]byte, error) {
 		cfg.HTTP.Services = map[string]Service{"deployops-api": {LoadBalancer: LoadBalancer{
 			Servers: []Server{{URL: strings.TrimSuffix(core.ACMEUpstream, "/")}},
 		}}}
+	}
+	if core.Console != "" {
+		if core.ACMEUpstream == "" || !route.ValidHostname(core.Console) || route.IsWildcard(core.Console) {
+			return nil, fmt.Errorf("invalid console %q (a hostname and the API upstream are required)", core.Console)
+		}
+		rule := HostRule(core.Console)
+		cfg.HTTP.Routers[consoleHTTPS] = Router{
+			EntryPoints: []string{EntryPointWebSecure}, Rule: rule, Priority: PriorityExact,
+			Service: "deployops-api", TLS: &RouterTLS{CertResolver: ConsoleResolver},
+		}
+		cfg.HTTP.Routers[consoleHTTP] = Router{
+			EntryPoints: []string{EntryPointWeb}, Rule: rule, Priority: PriorityExact,
+			Middlewares: []string{consoleRedirect}, Service: ServiceNoop,
+		}
+		cfg.HTTP.Middlewares = map[string]Middleware{consoleRedirect: {RedirectScheme: &RedirectScheme{Scheme: "https", Permanent: true}}}
 	}
 	if len(cfg.HTTP.Routers) == 0 {
 		cfg.HTTP = nil

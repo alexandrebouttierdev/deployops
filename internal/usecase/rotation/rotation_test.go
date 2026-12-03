@@ -96,3 +96,20 @@ func (r *racyStore) Replace(ctx context.Context, v EncryptedValue, fresh []byte)
 	r.values[0].Ciphertext = []byte("written meanwhile")
 	return r.memStore.Replace(ctx, v, fresh)
 }
+
+func TestVerify(t *testing.T) {
+	good, other := key(t), key(t)
+	ring, _ := encryption.NewKeyring(good)
+	ct, _ := ring.Encrypt([]byte("v"), "ctx-a")
+	store := &memStore{values: []EncryptedValue{{Kind: "env_var", ID: "a", Context: "ctx-a", Ciphertext: ct}}}
+	if rep, err := Verify(context.Background(), store, ring); err != nil || rep != (Report{Total: 1}) {
+		t.Fatalf("matching key = %+v, %v", rep, err)
+	}
+	wrong, _ := encryption.NewKeyring(other)
+	if rep, err := Verify(context.Background(), store, wrong); err == nil || rep != (Report{Total: 1, Failed: 1}) {
+		t.Fatalf("wrong key = %+v, %v", rep, err)
+	}
+	if !bytes.Equal(store.values[0].Ciphertext, ct) {
+		t.Fatal("Verify must not write")
+	}
+}

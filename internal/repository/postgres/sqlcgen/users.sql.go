@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -24,15 +25,87 @@ func (q *Queries) AdministratorExists(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
+const countOtherActiveAdministrators = `-- name: CountOtherActiveAdministrators :one
+SELECT count(*) FROM users
+WHERE role = 'administrator'
+  AND disabled_at IS NULL
+  AND password_hash IS NOT NULL
+  AND id <> $1
+`
+
+// Administrateurs capables de se connecter, hors user_id.
+func (q *Queries) CountOtherActiveAdministrators(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherActiveAdministrators, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createInvitedUser = `-- name: CreateInvitedUser :one
+INSERT INTO users (email, role, created_at, updated_at)
+VALUES ($1, $2, $3::timestamptz, $3::timestamptz)
+RETURNING id, email, password_hash, role, created_at, updated_at, disabled_at
+`
+
+type CreateInvitedUserParams struct {
+	Email string
+	Role  string
+	At    time.Time
+}
+
+// Compte sans mot de passe : il sera choisi avec le lien d'activation.
+func (q *Queries) CreateInvitedUser(ctx context.Context, arg CreateInvitedUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, createInvitedUser, arg.Email, arg.Role, arg.At)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const createPasswordToken = `-- name: CreatePasswordToken :exec
+INSERT INTO user_password_tokens (id, user_id, purpose, token_hash, created_by, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type CreatePasswordTokenParams struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Purpose   string
+	TokenHash []byte
+	CreatedBy uuid.NullUUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+func (q *Queries) CreatePasswordToken(ctx context.Context, arg CreatePasswordTokenParams) error {
+	_, err := q.db.Exec(ctx, createPasswordToken,
+		arg.ID,
+		arg.UserID,
+		arg.Purpose,
+		arg.TokenHash,
+		arg.CreatedBy,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, password_hash, role)
 VALUES ($1, $2, $3)
-RETURNING id, email, password_hash, role, created_at, updated_at
+RETURNING id, email, password_hash, role, created_at, updated_at, disabled_at
 `
 
 type CreateUserParams struct {
 	Email        string
-	PasswordHash string
+	PasswordHash *string
 	Role         string
 }
 
@@ -46,12 +119,58 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const deleteUnusedPasswordTokens = `-- name: DeleteUnusedPasswordTokens :exec
+DELETE FROM user_password_tokens
+WHERE user_id = $1
+  AND used_at IS NULL
+`
+
+func (q *Queries) DeleteUnusedPasswordTokens(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUnusedPasswordTokens, userID)
+	return err
+}
+
+const deleteUser = `-- name: DeleteUser :execrows
+DELETE FROM users
+WHERE id = $1
+`
+
+func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getPasswordTokenByHash = `-- name: GetPasswordTokenByHash :one
+SELECT id, user_id, purpose, token_hash, created_by, created_at, expires_at, used_at FROM user_password_tokens
+WHERE token_hash = $1
+`
+
+func (q *Queries) GetPasswordTokenByHash(ctx context.Context, tokenHash []byte) (UserPasswordToken, error) {
+	row := q.db.QueryRow(ctx, getPasswordTokenByHash, tokenHash)
+	var i UserPasswordToken
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Purpose,
+		&i.TokenHash,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, role, created_at, updated_at FROM users
+SELECT id, email, password_hash, role, created_at, updated_at, disabled_at FROM users
 WHERE lower(email) = lower($1)
 `
 
@@ -65,12 +184,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisabledAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, role, created_at, updated_at FROM users
+SELECT id, email, password_hash, role, created_at, updated_at, disabled_at FROM users
 WHERE id = $1
 `
 
@@ -84,8 +204,96 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisabledAt,
 	)
 	return i, err
+}
+
+const getUserByIDForUpdate = `-- name: GetUserByIDForUpdate :one
+SELECT id, email, password_hash, role, created_at, updated_at, disabled_at FROM users
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) GetUserByIDForUpdate(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByIDForUpdate, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const listPendingPasswordTokens = `-- name: ListPendingPasswordTokens :many
+SELECT user_id, max(expires_at)::timestamptz AS expires_at
+FROM user_password_tokens
+WHERE used_at IS NULL
+GROUP BY user_id
+`
+
+type ListPendingPasswordTokensRow struct {
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+// Expiration du lien non utilisé le plus récent de chaque compte.
+func (q *Queries) ListPendingPasswordTokens(ctx context.Context) ([]ListPendingPasswordTokensRow, error) {
+	rows, err := q.db.Query(ctx, listPendingPasswordTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingPasswordTokensRow{}
+	for rows.Next() {
+		var i ListPendingPasswordTokensRow
+		if err := rows.Scan(&i.UserID, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsers = `-- name: ListUsers :many
+SELECT id, email, password_hash, role, created_at, updated_at, disabled_at FROM users
+ORDER BY lower(email)
+`
+
+func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := q.db.Query(ctx, listUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.PasswordHash,
+			&i.Role,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DisabledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockAdministratorBootstrap = `-- name: LockAdministratorBootstrap :exec
@@ -97,4 +305,99 @@ SELECT pg_advisory_xact_lock(hashtextextended('deployops.bootstrap_administrator
 func (q *Queries) LockAdministratorBootstrap(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockAdministratorBootstrap)
 	return err
+}
+
+const revokeOtherUserSessions = `-- name: RevokeOtherUserSessions :execrows
+UPDATE sessions
+SET revoked_at = $1::timestamptz
+WHERE user_id = $2
+  AND revoked_at IS NULL
+  AND id IS DISTINCT FROM $3::uuid
+`
+
+type RevokeOtherUserSessionsParams struct {
+	RevokedAt time.Time
+	UserID    uuid.UUID
+	Keep      uuid.NullUUID
+}
+
+// Toutes les sessions de l'utilisateur sauf keep (nil : aucune exception).
+func (q *Queries) RevokeOtherUserSessions(ctx context.Context, arg RevokeOtherUserSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeOtherUserSessions, arg.RevokedAt, arg.UserID, arg.Keep)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setUserPassword = `-- name: SetUserPassword :exec
+UPDATE users
+SET password_hash = $1, updated_at = $2::timestamptz
+WHERE id = $3
+`
+
+type SetUserPasswordParams struct {
+	PasswordHash *string
+	At           time.Time
+	ID           uuid.UUID
+}
+
+func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error {
+	_, err := q.db.Exec(ctx, setUserPassword, arg.PasswordHash, arg.At, arg.ID)
+	return err
+}
+
+const updateUserAccess = `-- name: UpdateUserAccess :one
+UPDATE users
+SET role = $1, disabled_at = $2, updated_at = $3::timestamptz
+WHERE id = $4
+RETURNING id, email, password_hash, role, created_at, updated_at, disabled_at
+`
+
+type UpdateUserAccessParams struct {
+	Role       string
+	DisabledAt *time.Time
+	At         time.Time
+	ID         uuid.UUID
+}
+
+func (q *Queries) UpdateUserAccess(ctx context.Context, arg UpdateUserAccessParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserAccess,
+		arg.Role,
+		arg.DisabledAt,
+		arg.At,
+		arg.ID,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const usePasswordToken = `-- name: UsePasswordToken :execrows
+UPDATE user_password_tokens
+SET used_at = $1::timestamptz
+WHERE id = $2
+  AND used_at IS NULL
+  AND expires_at > $1::timestamptz
+`
+
+type UsePasswordTokenParams struct {
+	UsedAt time.Time
+	ID     uuid.UUID
+}
+
+func (q *Queries) UsePasswordToken(ctx context.Context, arg UsePasswordTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, usePasswordToken, arg.UsedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -105,7 +105,8 @@ signature.
   ou une ligne lue depuis un tube (`--password-stdin` implicite). Il ne passe
   jamais par les arguments ni l'environnement (visibles via `ps` ou
   `/proc`).
-- La commande échoue si un administrateur existe déjà. La vérification et
+- La commande échoue si un administrateur existe déjà. Les autres comptes
+  sont créés depuis la console ([ADR-015](ADR-015-user-management.md)). La vérification et
   l'insertion se font dans une transaction protégée par un verrou consultatif
   PostgreSQL : deux exécutions concurrentes ne créent pas deux comptes.
 

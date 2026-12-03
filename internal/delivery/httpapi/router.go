@@ -5,13 +5,16 @@ package httpapi
 
 import (
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"deployops/internal/delivery/probe"
+	"deployops/internal/metrics"
 )
 
 // Dependencies are the collaborators required to build the router.
@@ -29,6 +32,15 @@ type Dependencies struct {
 	Domains        DomainService
 	DNSProviders   DNSProviderService
 	Security       SecurityService
+	Notifications  NotificationService
+	Users          UserService
+	// Metrics, when set, records request counts and latencies; MetricsToken
+	// protects GET /metrics (empty: disabled).
+	Metrics      *metrics.Registry
+	MetricsToken string
+	// Audit records sensitive actions; AuditLog lists them.
+	Audit    AuditRecorder
+	AuditLog AuditService
 	// Challenges serves ACME HTTP-01 answers (public route).
 	Challenges ChallengeService
 	// WebhookLimiter throttles webhook deliveries per client IP.
@@ -40,6 +52,9 @@ type Dependencies struct {
 	// TrustedOrigins lists the browser origins, besides the API's own, that
 	// may send state-changing requests.
 	TrustedOrigins []string
+	// Web is the built web interface (index.html and assets/), served for
+	// every path outside the API; nil disables it.
+	Web fs.FS
 	// Now defaults to time.Now.
 	Now func() time.Time
 }
@@ -68,7 +83,17 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		}
 	}
 
-	r.Use(requestID(), accessLog(deps.Logger), recovery(deps.Logger))
+	r.Use(requestID(), accessLog(deps.Logger), recovery(deps.Logger),
+		securityHeaders(strings.HasPrefix(deps.PublicURL, "https://")), cors(deps.TrustedOrigins))
+
+	if deps.Audit != nil {
+		r.Use(auditTrail(deps.Audit, deps.Logger, deps.Now))
+	}
+
+	if deps.Metrics != nil {
+		r.Use(requestMetrics(deps.Metrics))
+		r.GET("/metrics", gin.WrapH(metrics.Handler(deps.Metrics, deps.MetricsToken)))
+	}
 
 	r.GET("/health", gin.WrapF(deps.Probe.Liveness))
 	r.GET("/ready", gin.WrapF(deps.Probe.Readiness))
@@ -92,9 +117,26 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	v1.POST("/auth/login", authH.login)
 	v1.POST("/auth/logout", authH.logout)
 
+	var usersH *userHandlers
+	if deps.Users != nil {
+		usersH = &userHandlers{svc: deps.Users, logger: deps.Logger, now: deps.Now}
+		// Password links authenticate the request themselves (ADR-015).
+		v1.POST("/auth/password-link/inspect", usersH.inspectLink)
+		v1.POST("/auth/password-link", usersH.setPassword)
+	}
+
 	// Routes below require an authenticated session.
 	authed := v1.Group("", authH.requireSession)
 	authed.GET("/auth/me", authH.me)
+
+	if usersH != nil {
+		authed.PUT("/auth/password", usersH.changePassword)
+		authed.GET("/users", usersH.list)
+		authed.POST("/users", usersH.invite)
+		authed.PATCH("/users/:id", usersH.update)
+		authed.DELETE("/users/:id", usersH.remove)
+		authed.POST("/users/:id/password-link", usersH.issueLink)
+	}
 
 	if deps.GitConnections != nil {
 		g := &gitConnectionHandlers{svc: deps.GitConnections, logger: deps.Logger, now: deps.Now}
@@ -162,6 +204,11 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.GET("/deployments/:id/sbom", h.sbom)
 	}
 
+	if deps.AuditLog != nil {
+		h := &auditHandlers{svc: deps.AuditLog, logger: deps.Logger}
+		authed.GET("/audit-logs", h.list)
+	}
+
 	if deps.DNSProviders != nil {
 		h := &dnsProviderHandlers{svc: deps.DNSProviders, logger: deps.Logger}
 		authed.GET("/dns-providers", h.list)
@@ -171,7 +218,24 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.DELETE("/dns-providers/:id", h.remove)
 	}
 
+	if deps.Notifications != nil {
+		h := &notificationHandlers{svc: deps.Notifications, logger: deps.Logger}
+		authed.GET("/notification-channels", h.list)
+		authed.POST("/notification-channels", h.create)
+		authed.PATCH("/notification-channels/:id", h.update)
+		authed.DELETE("/notification-channels/:id", h.remove)
+		authed.POST("/notification-channels/:id/test", h.test)
+		authed.GET("/notification-channels/:id/deliveries", h.deliveries)
+	}
+
+	var web func(*gin.Context) bool
+	if deps.Web != nil {
+		web = webApp(deps.Web)
+	}
 	r.NoRoute(func(c *gin.Context) {
+		if web != nil && web(c) {
+			return
+		}
 		abortWithError(c, http.StatusNotFound, CodeNotFound, "Ressource introuvable.", nil)
 	})
 	r.NoMethod(func(c *gin.Context) {

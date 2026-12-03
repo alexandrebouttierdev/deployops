@@ -140,7 +140,7 @@ create-admin: require-db ## Crée l'administrateur initial : make create-admin e
 
 ## ---------------------------------------------------------------- Frontend
 
-.PHONY: web-install web-dev web-lint web-typecheck web-test web-build
+.PHONY: web-install web-dev web-lint web-typecheck web-test web-build test-browser
 web-install: ## Installe les dépendances frontend (lockfile figé)
 	cd $(WEB_DIR) && $(PNPM) install --frozen-lockfile
 
@@ -159,11 +159,54 @@ web-test: ## Tests Vitest
 web-build: ## Build de production du frontend
 	cd $(WEB_DIR) && $(PNPM) build
 
+test-browser: ## Tests navigateur des parcours critiques (Playwright ; vide la base de test, Redis requis)
+	@test -n "$$DEPLOYOPS_TEST_DATABASE_URL" || { echo "DEPLOYOPS_TEST_DATABASE_URL n'est pas défini" >&2; exit 1; }
+	cd $(WEB_DIR) && $(PNPM) exec playwright test
+
+## ---------------------------------------------------------------- Livraison (ADR-014)
+
+VERSION       ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+IMAGE         ?= deployops:local
+HADOLINT_IMAGE := hadolint/hadolint:v2.15.1
+TRIVY_IMAGE    := aquasec/trivy:0.76.2
+SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0
+
+.PHONY: image image-lint image-scan test-install test-native
+image: ## Construit l'image de livraison (API, Worker, interface web)
+	$(DOCKER) build --build-arg VERSION=$(VERSION) -t $(IMAGE) .
+
+image-lint: ## hadolint (Dockerfile), shellcheck (scripts d'installation et de test), validation du Compose
+	$(DOCKER) run --rm -i $(HADOLINT_IMAGE) < Dockerfile
+	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/native-install.sh /mnt/scripts/test/browser-e2e-server.sh
+	mkdir -p var/compose-lint && cp deploy/compose/* var/compose-lint/ && cp deploy/compose/env.example var/compose-lint/.env
+	POSTGRES_PASSWORD=lint DEPLOYOPS_REDIS_PASSWORD=lint DOCKER_GID=0 $(DOCKER) compose --project-directory var/compose-lint config -q
+
+image-scan: ## Trivy : vulnérabilités HIGH/CRITICAL corrigeables de l'image (exceptions justifiées : .trivyignore)
+	$(DOCKER) run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$(CURDIR)/.trivyignore:/.trivyignore:ro" $(TRIVY_IMAGE) image \
+		--scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /.trivyignore --exit-code 1 --no-progress $(IMAGE)
+
+test-install: ## Installation Docker Compose de bout en bout avec $(IMAGE) (sauvegarde, restauration et mise à jour comprises)
+	DEPLOYOPS_IMAGE=$(IMAGE) ./scripts/test/compose-install.sh
+
+test-native: ## Installation native systemd de bout en bout (MACHINE JETABLE : root, paquets, /etc, ports 80/443)
+	sudo DEPLOYOPS_NATIVE_TEST=1 DEPLOYOPS_IMAGE=$(IMAGE) ./scripts/test/native-install.sh
+
 ## ---------------------------------------------------------------- Contrat API
 
 .PHONY: openapi-lint
 openapi-lint: ## Valide api/openapi.yaml (Redocly, règles recommandées)
 	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint --format=stylish api/openapi.yaml
+
+## ---------------------------------------------------------------- Sécurité du dépôt
+
+GOVULNCHECK_VERSION := v1.9.0
+GITLEAKS_IMAGE      := zricethezav/gitleaks:v8.30.1
+
+.PHONY: security-scan
+security-scan: ## govulncheck (code atteignable), Gitleaks (tout l'historique), pnpm audit
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	$(DOCKER) run --rm --network none -v "$(CURDIR):/repo:ro" $(GITLEAKS_IMAGE) git /repo --redact=100 --no-banner --exit-code 1
+	cd $(WEB_DIR) && $(PNPM) audit
 
 ## ---------------------------------------------------------------- Global
 

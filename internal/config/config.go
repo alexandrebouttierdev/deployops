@@ -36,6 +36,10 @@ type Config struct {
 	Git        GitConfig
 	Deploy     DeployConfig
 	Routing    RoutingConfig
+	// Notifications configures outgoing notifications (ADR-013).
+	Notifications NotificationsConfig
+	// MetricsToken protects /metrics (API and Worker); empty disables it.
+	MetricsToken Secret
 	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
 	// empty when unknown. It is trusted as a browser origin.
 	PublicURL string
@@ -43,8 +47,11 @@ type Config struct {
 
 // DeployConfig configures builds and deployments (ADR-008, ADR-009).
 type DeployConfig struct {
-	DataDir          string
-	Builder          string
+	DataDir string
+	Builder string
+	// BuildkitAddr, when set, registers Builder with the buildx remote
+	// driver at this address on Worker start (ADR-014).
+	BuildkitAddr     string
 	DockerBin        string
 	GitBin           string
 	BuildTimeout     time.Duration
@@ -54,6 +61,8 @@ type DeployConfig struct {
 	HealthTimeout    time.Duration
 	ImageRetention   int
 	LogRetention     time.Duration
+	// AuditRetention bounds the age of audit log entries.
+	AuditRetention time.Duration
 	// Security analyses (ADR-012).
 	ScanTimeout   time.Duration
 	ScanCAFile    string
@@ -73,6 +82,9 @@ type RoutingConfig struct {
 	TraefikAPIURL string
 	// ACMEUpstream is the DeployOps API as seen by Traefik (HTTP-01).
 	ACMEUpstream string
+	// ConsoleRoute routes the host of PublicURL to ACMEUpstream through
+	// Traefik, with a certificate from its "console" resolver (ADR-014).
+	ConsoleRoute bool
 	// PublicAddrs are the addresses domains must resolve to.
 	PublicAddrs []netip.Addr
 	// DNSResolver is an optional resolver address (host:port).
@@ -88,6 +100,35 @@ type RoutingConfig struct {
 
 // LetsEncryptProduction is the default ACME directory.
 const LetsEncryptProduction = "https://acme-v02.api.letsencrypt.org/directory"
+
+// NotificationsConfig configures notification senders (ADR-013).
+type NotificationsConfig struct {
+	// AllowInsecureHTTP accepts http:// Gotify and webhook URLs (tests).
+	AllowInsecureHTTP bool
+	// TelegramAPIURL is overridden in tests only.
+	TelegramAPIURL string
+	SMTP           SMTPConfig
+}
+
+// SMTP TLS modes.
+const (
+	SMTPStartTLS = "starttls"
+	SMTPTLS      = "tls"
+	SMTPNone     = "none"
+)
+
+// SMTPConfig is the server used by email channels; empty Host disables
+// them.
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	Username string
+	Password Secret
+	From     string
+	// TLS is starttls (default), tls (implicit) or none (local relay,
+	// never with authentication).
+	TLS string
+}
 
 type GitConfig struct {
 	// AllowInsecureHTTP accepts http:// provider API URLs (tests, labs).
@@ -141,6 +182,9 @@ type APIConfig struct {
 	// TrustedOrigins lists extra browser origins allowed to send state
 	// changing requests (CSRF protection, ADR-004).
 	TrustedOrigins []string
+	// WebDir is the built web interface served outside /api (ADR-014);
+	// empty disables it (development uses the Vite server).
+	WebDir string
 }
 
 type DatabaseConfig struct {
@@ -192,7 +236,15 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.API.ShutdownTimeout = l.duration("API_SHUTDOWN_TIMEOUT", 15*time.Second)
 	cfg.API.TrustedProxies = l.prefixes("API_TRUSTED_PROXIES")
 	cfg.API.TrustedOrigins = l.origins("API_TRUSTED_ORIGINS")
+	cfg.API.WebDir = l.string("WEB_DIR", "")
+	if d := cfg.API.WebDir; d != "" && !strings.HasPrefix(d, "/") {
+		l.fail("WEB_DIR", "must be an absolute path")
+	}
 	cfg.PublicURL = l.publicURL("PUBLIC_URL")
+	cfg.MetricsToken = l.secret("METRICS_TOKEN", false)
+	if t := cfg.MetricsToken.Reveal(); t != "" && len(t) < 16 {
+		l.fail("METRICS_TOKEN", "must be at least 16 characters")
+	}
 
 	cfg.Health.CheckTimeout = l.duration("HEALTH_CHECK_TIMEOUT", 2*time.Second)
 
@@ -217,6 +269,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 
 	cfg.Deploy.DataDir = l.string("DATA_DIR", "/var/lib/deployops")
 	cfg.Deploy.Builder = l.string("BUILDKIT_BUILDER", "deployops")
+	cfg.Deploy.BuildkitAddr = l.string("BUILDKIT_ADDR", "")
+	if a := cfg.Deploy.BuildkitAddr; a != "" && !strings.HasPrefix(a, "tcp://") && !strings.HasPrefix(a, "unix://") {
+		l.fail("BUILDKIT_ADDR", "expected tcp://host:port or unix:///path")
+	}
 	cfg.Deploy.DockerBin = l.string("DOCKER_BIN", "docker")
 	cfg.Deploy.GitBin = l.string("GIT_BIN", "git")
 	cfg.Deploy.BuildTimeout = l.duration("BUILD_TIMEOUT", 20*time.Minute)
@@ -226,6 +282,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Deploy.HealthTimeout = l.duration("HEALTH_TIMEOUT", time.Minute)
 	cfg.Deploy.ImageRetention = l.int("IMAGE_RETENTION", 5, 1, 100)
 	cfg.Deploy.LogRetention = l.duration("LOG_RETENTION", 90*24*time.Hour)
+	cfg.Deploy.AuditRetention = l.duration("AUDIT_RETENTION", 365*24*time.Hour)
 	cfg.Deploy.ScanTimeout = l.duration("SCAN_TIMEOUT", 10*time.Minute)
 	cfg.Deploy.ScanCAFile = l.string("SCAN_CA_FILE", "")
 	cfg.Deploy.SemgrepConfig = l.string("SEMGREP_CONFIG", "p/default")
@@ -242,6 +299,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	r.TraefikContainer = l.string("TRAEFIK_CONTAINER", "deployops-traefik")
 	r.TraefikAPIURL = l.httpURL("TRAEFIK_API_URL")
 	r.ACMEUpstream = l.httpURL("TRAEFIK_ACME_UPSTREAM")
+	r.ConsoleRoute = l.bool("TRAEFIK_CONSOLE_ROUTE", false)
+	if r.ConsoleRoute && (r.ACMEUpstream == "" || !strings.HasPrefix(cfg.PublicURL, "https://")) {
+		l.fail("TRAEFIK_CONSOLE_ROUTE", "requires an https PUBLIC_URL and TRAEFIK_ACME_UPSTREAM")
+	}
 	r.PublicAddrs = append(l.ips("PUBLIC_IPV4", true), l.ips("PUBLIC_IPV6", false)...)
 	r.DNSResolver = l.string("DNS_RESOLVER", "")
 	if r.DNSResolver != "" {
@@ -264,6 +325,29 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		r.CloudflareAPIURL = "https://api.cloudflare.com/client/v4"
 	}
 
+	n := &cfg.Notifications
+	n.AllowInsecureHTTP = l.bool("NOTIFICATIONS_ALLOW_INSECURE_HTTP", false)
+	n.TelegramAPIURL = l.httpURL("TELEGRAM_API_URL")
+	if n.TelegramAPIURL == "" {
+		n.TelegramAPIURL = "https://api.telegram.org"
+	}
+	n.SMTP.Host = l.string("SMTP_HOST", "")
+	n.SMTP.Port = l.int("SMTP_PORT", 587, 1, 65535)
+	n.SMTP.Username = l.string("SMTP_USERNAME", "")
+	n.SMTP.Password = l.secret("SMTP_PASSWORD", false)
+	n.SMTP.From = l.string("SMTP_FROM", "")
+	n.SMTP.TLS = l.string("SMTP_TLS", SMTPStartTLS)
+	switch {
+	case n.SMTP.TLS != SMTPStartTLS && n.SMTP.TLS != SMTPTLS && n.SMTP.TLS != SMTPNone:
+		l.fail("SMTP_TLS", "expected starttls, tls or none")
+	case n.SMTP.Host != "" && (n.SMTP.From == "" || !strings.Contains(n.SMTP.From, "@") || strings.ContainsAny(n.SMTP.From, "\r\n")):
+		l.fail("SMTP_FROM", "a sender address is required with %sSMTP_HOST", Prefix)
+	case n.SMTP.TLS == SMTPNone && n.SMTP.Username != "":
+		l.fail("SMTP_TLS", "authentication requires an encrypted connection (starttls or tls)")
+	case n.SMTP.Username != "" && !n.SMTP.Password.IsSet():
+		l.fail("SMTP_PASSWORD", "required with %sSMTP_USERNAME", Prefix)
+	}
+
 	if cfg.Auth.SessionIdleTimeout > cfg.Auth.SessionTTL {
 		l.fail("SESSION_IDLE_TIMEOUT", "must not exceed %sSESSION_TTL (%s)", Prefix, cfg.Auth.SessionTTL)
 	}
@@ -284,6 +368,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("log_format", string(c.Log.Format)),
 		slog.String("api_addr", c.API.Addr),
 		slog.Any("api_trusted_proxies", c.API.TrustedProxies),
+		slog.String("web_dir", c.API.WebDir),
 		slog.Any("api_trusted_origins", c.API.TrustedOrigins),
 		slog.String("public_url", c.PublicURL),
 		slog.String("session_ttl", c.Auth.SessionTTL.String()),
@@ -299,7 +384,10 @@ func (c Config) LogValue() slog.Value {
 		slog.String("semgrep_config", c.Deploy.SemgrepConfig),
 		slog.String("traefik_dir", c.Routing.TraefikDir),
 		slog.String("traefik_container", c.Routing.TraefikContainer),
+		slog.Bool("traefik_console_route", c.Routing.ConsoleRoute),
 		slog.String("acme_directory_url", c.Routing.ACMEDirectoryURL),
+		slog.String("smtp_host", c.Notifications.SMTP.Host),
+		slog.String("smtp_tls", c.Notifications.SMTP.TLS),
 		slog.Any("public_addrs", c.Routing.PublicAddrs),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),

@@ -21,7 +21,7 @@ func TestUsersRepository(t *testing.T) {
 	row := createUser(t, ctx, q, "Dev@Example.com")
 
 	u, hash, err := users.FindCredentialsByEmail(ctx, "dev@example.com")
-	if err != nil || u.ID != row.ID || u.Role != user.RoleViewer || hash != row.PasswordHash {
+	if err != nil || u.ID != row.ID || u.Role != user.RoleViewer || !u.Activated || hash != *row.PasswordHash {
 		t.Fatalf("FindCredentialsByEmail = %+v, %q, %v", u, hash, err)
 	}
 	if _, _, err := users.FindCredentialsByEmail(ctx, "nobody@example.com"); !errors.Is(err, user.ErrNotFound) {

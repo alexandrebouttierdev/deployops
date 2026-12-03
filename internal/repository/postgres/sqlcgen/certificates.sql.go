@@ -221,6 +221,47 @@ func (q *Queries) ListCertificatesToIssue(ctx context.Context, arg ListCertifica
 	return items, nil
 }
 
+const listExpiringCertificates = `-- name: ListExpiringCertificates :many
+SELECT d.id, d.hostname, c.not_after::timestamptz AS not_after
+FROM domains d
+JOIN certificates c ON c.domain_id = d.id
+WHERE d.tls <> 'none' AND c.not_after IS NOT NULL AND c.not_after < $1::timestamptz
+ORDER BY c.not_after
+LIMIT $2
+`
+
+type ListExpiringCertificatesParams struct {
+	Before   time.Time
+	MaxItems int32
+}
+
+type ListExpiringCertificatesRow struct {
+	ID       uuid.UUID
+	Hostname string
+	NotAfter time.Time
+}
+
+// Certificats expirant avant la date donnée (avertissements, ADR-013).
+func (q *Queries) ListExpiringCertificates(ctx context.Context, arg ListExpiringCertificatesParams) ([]ListExpiringCertificatesRow, error) {
+	rows, err := q.db.Query(ctx, listExpiringCertificates, arg.Before, arg.MaxItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExpiringCertificatesRow{}
+	for rows.Next() {
+		var i ListExpiringCertificatesRow
+		if err := rows.Scan(&i.ID, &i.Hostname, &i.NotAfter); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsableCertificates = `-- name: ListUsableCertificates :many
 SELECT domain_id, certificate_pem, encrypted_private_key
 FROM certificates

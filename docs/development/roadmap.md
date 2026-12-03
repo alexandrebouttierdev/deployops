@@ -97,13 +97,14 @@ la machine à états du pipeline (phase 3).
 
 | Tâche | Vérification |
 |---|---|
-| [ ] Notifications Gotify, Telegram, email, webhooks (asynchrones) | Tests avec doubles |
-| [ ] Journal d'audit des actions sensibles | Tests |
-| [ ] Métriques techniques minimales | Test des endpoints |
-| [ ] Durcissement de sécurité (en-têtes, CORS, revue) | Revue de sécurité |
-| [ ] Tests end-to-end des parcours critiques | Pipeline E2E verte |
-| [ ] Images de livraison épinglées, scans du dépôt en CI | CI |
-| [ ] Installation Docker Compose documentée et testée | Installation sur VM vierge |
-| [ ] Installation native systemd documentée et testée | Installation sur VM vierge |
-| [ ] Sauvegarde/restauration (base + clé de chiffrement) testée | Restauration testée |
-| [ ] Première release stable | Critères §25 cochés |
+| [x] Notifications Gotify, Telegram, email, webhooks (asynchrones) | Tests avec doubles HTTP et serveur SMTP factice (STARTTLS, TLS) ; envoi réel API → Worker → webhook signé ; [ADR-013](../decisions/ADR-013-notifications.md) |
+| [x] Journal d'audit des actions sensibles | Tests (middleware, PostgreSQL, API, interface) |
+| [x] Gestion des utilisateurs (invitation, rôles, désactivation, mot de passe) | Tests (cas d'usage, PostgreSQL dont concurrence, API, interface) et parcours Playwright d'un compte Viewer ; [ADR-015](../decisions/ADR-015-user-management.md) |
+| [x] Métriques techniques minimales | Test des endpoints (`/metrics` API et Worker, jeton Bearer) |
+| [x] Durcissement de sécurité (en-têtes, CORS, revue) | [Revue de sécurité](../security/security-review.md) |
+| [x] Tests end-to-end des parcours critiques | `make test-e2e` (pipeline réel : build, Security Gate, déploiement) et `make test-browser` (Playwright : connexion, Git, application, secret, déploiement, notification, audit, utilisateurs et rôles), en CI |
+| [x] Images de livraison épinglées, scans du dépôt en CI | Job CI « Livraison » : hadolint, Trivy, test d'installation ; [ADR-014](../decisions/ADR-014-distribution.md) |
+| [x] Installation Docker Compose documentée et testée | `make test-install` (CI, mise à jour comprise) ; VM vierge avec vrai domaine : à faire avant la release |
+| [x] Installation native systemd documentée et testée | `make test-native` (job CI sur VM Ubuntu jetable : guide déroulé sous systemd, durcissement du Worker, sauvegarde, restauration, mise à jour, redémarrage de Docker) ; redémarrage complet d'un vrai serveur : validation sur VM |
+| [x] Sauvegarde/restauration (base + clé de chiffrement) testée | Restauration testée (Compose en CI, natif à la main) ; [backup.md](../installation/backup.md) |
+| [ ] Première release stable | Critères §25 cochés : [état des preuves](acceptance-v1.md), validation sur VM restante |
