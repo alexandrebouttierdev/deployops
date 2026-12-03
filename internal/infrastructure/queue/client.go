@@ -24,7 +24,12 @@ const (
 	TypeCertificateIssue = "certificate:issue"
 	TypeDNSRecords       = "dns:records"
 	TypeDNSCleanup       = "dns:cleanup"
+	// Notifications (ADR-013).
+	TypeNotificationSend = "notification:send"
 )
+
+// NotificationMaxRetry is the number of retries of a notification.
+const NotificationMaxRetry = 8
 
 // DeploymentTimeout bounds one pipeline run (ADR-009).
 const DeploymentTimeout = 45 * time.Minute
@@ -161,6 +166,18 @@ func (c *Client) EnqueueDNSCleanup(ctx context.Context) error {
 	if _, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeDNSCleanup, nil),
 		asynq.Queue(QueueLow), asynq.MaxRetry(8), asynq.Timeout(5*time.Minute)); err != nil {
 		return fmt.Errorf("enqueue dns cleanup: %w", err)
+	}
+	return nil
+}
+
+// EnqueueNotification queues the sending of a notification delivery. The
+// task ID is the delivery ID: queuing it again while it exists is a no-op.
+func (c *Client) EnqueueNotification(ctx context.Context, id uuid.UUID) error {
+	_, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeNotificationSend, []byte(id.String())),
+		asynq.TaskID(TypeNotificationSend+":"+id.String()),
+		asynq.Queue(QueueDefault), asynq.MaxRetry(NotificationMaxRetry), asynq.Timeout(time.Minute))
+	if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {
+		return fmt.Errorf("enqueue notification %s: %w", id, err)
 	}
 	return nil
 }

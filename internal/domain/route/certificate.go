@@ -97,3 +97,10 @@ type ACMEAccount struct {
 	EncryptedKey []byte
 	URI          string
 }
+
+// ExpiringCertificate is a certificate close to (or past) its expiry.
+type ExpiringCertificate struct {
+	DomainID uuid.UUID
+	Hostname string
+	NotAfter time.Time
+}

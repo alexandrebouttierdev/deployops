@@ -66,6 +66,19 @@ func (r *Domains) ListCertificatesToIssue(ctx context.Context, now time.Time, re
 	return ids, nil
 }
 
+// ListExpiringCertificates returns certificates expiring before before.
+func (r *Domains) ListExpiringCertificates(ctx context.Context, before time.Time, limit int) ([]route.ExpiringCertificate, error) {
+	rows, err := r.q.ListExpiringCertificates(ctx, sqlcgen.ListExpiringCertificatesParams{Before: before, MaxItems: int32(limit)})
+	if err != nil {
+		return nil, fmt.Errorf("list expiring certificates: %w", err)
+	}
+	out := make([]route.ExpiringCertificate, len(rows))
+	for i, row := range rows {
+		out[i] = route.ExpiringCertificate{DomainID: row.ID, Hostname: row.Hostname, NotAfter: row.NotAfter}
+	}
+	return out, nil
+}
+
 // ListUsableCertificates returns non-expired certificates with their
 // encrypted keys.
 func (r *Domains) ListUsableCertificates(ctx context.Context, now time.Time) ([]route.StoredCertificate, error) {

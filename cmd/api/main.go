@@ -146,7 +146,7 @@ func run() error {
 		}
 	}()
 	// The API only serves HTTP-01 answers: no issuer, DNS or routing.
-	challenges, err := wiring.Certificates(cfg, pool, keys, nil, nil, nil, logger)
+	challenges, err := wiring.Certificates(cfg, pool, keys, nil, nil, nil, nil, logger)
 	if err != nil {
 		return err
 	}
@@ -158,9 +158,10 @@ func run() error {
 		GitConnections: gitConnections,
 		Applications:   wiring.Applications(pool, gitConnections, logger),
 		EnvVars:        envVars,
-		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, nil, logger),
+		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, nil, nil, logger),
 		Domains:        wiring.Domains(cfg, pool, tasks, logger),
 		DNSProviders:   wiring.DNSProviders(cfg, pool, keys, logger),
+		Notifications:  wiring.Notifications(cfg, pool, nil, keys, logger),
 		Challenges:     challenges,
 		Audit:          postgres.NewAudit(pool),
 		Metrics:        metrics.NewRegistry(),

@@ -332,3 +332,39 @@ func TestRoutingConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationsConfig(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := cfg.Notifications
+	if n.SMTP.Host != "" || n.SMTP.Port != 587 || n.SMTP.TLS != SMTPStartTLS || n.TelegramAPIURL != "https://api.telegram.org" || n.AllowInsecureHTTP {
+		t.Fatalf("defaults %+v", n)
+	}
+	cfg, err = Load(env(map[string]string{
+		"SMTP_HOST": "smtp.example.com", "SMTP_PORT": "465", "SMTP_TLS": "tls", "SMTP_FROM": "DeployOps <deployops@example.com>",
+		"SMTP_USERNAME": "deployops", "SMTP_PASSWORD": "smtp-s3cret",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := cfg.Notifications.SMTP; s.Port != 465 || s.TLS != SMTPTLS || s.Password.Reveal() != "smtp-s3cret" {
+		t.Fatalf("smtp %+v", s)
+	}
+	var buf strings.Builder
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("cfg", "config", cfg)
+	if strings.Contains(buf.String(), "smtp-s3cret") {
+		t.Fatal("smtp password logged")
+	}
+	for _, bad := range []map[string]string{
+		{"SMTP_TLS": "ssl"},
+		{"SMTP_HOST": "smtp.example.com"},
+		{"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "a@b.c", "SMTP_TLS": "none", "SMTP_USERNAME": "u", "SMTP_PASSWORD": "p"},
+		{"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "a@b.c", "SMTP_USERNAME": "u"},
+	} {
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+}

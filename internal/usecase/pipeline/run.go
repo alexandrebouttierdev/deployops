@@ -96,6 +96,7 @@ func (s *Service) Run(ctx context.Context, id uuid.UUID) error {
 
 	err = r.execute(ctx)
 	r.finish(ctx, err)
+	s.notifyOutcome(ctx, d)
 	return nil
 }
 
@@ -463,6 +464,9 @@ func (s *Service) markInterrupted(ctx context.Context, d deployment.Deployment) 
 	err := s.store.Transition(ctx, d.ID, d.Status, deployment.Failed, summary, now)
 	if errors.Is(err, deployment.ErrStaleStatus) {
 		return nil
+	}
+	if err == nil {
+		s.notifyOutcome(ctx, d)
 	}
 	return err
 }

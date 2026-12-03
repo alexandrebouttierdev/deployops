@@ -204,6 +204,36 @@ type GitConnection struct {
 	UpdatedAt         time.Time
 }
 
+type NotificationChannel struct {
+	ID              uuid.UUID
+	Kind            string
+	Name            string
+	Settings        []byte
+	EncryptedSecret []byte
+	Events          []string
+	Enabled         bool
+	LastStatus      string
+	LastError       string
+	LastSentAt      *time.Time
+	CreatedBy       uuid.NullUUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type NotificationDelivery struct {
+	ID        uuid.UUID
+	ChannelID uuid.UUID
+	EventType string
+	Payload   []byte
+	DedupKey  string
+	Status    string
+	Attempts  int32
+	LastError string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	SentAt    *time.Time
+}
+
 type Repository struct {
 	ID              uuid.UUID
 	GitConnectionID uuid.UUID

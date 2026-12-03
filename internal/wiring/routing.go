@@ -71,10 +71,10 @@ func Routing(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, lo
 // Certificates builds the certificate use case. In the API only HTTP-01
 // answers are served: issuer, dns, routing and queue may be nil.
 func Certificates(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, dns *dnsproviders.Service,
-	routes *routing.Service, queue certificates.Queue, logger *slog.Logger,
+	routes *routing.Service, queue certificates.Queue, notifier certificates.Notifier, logger *slog.Logger,
 ) (*certificates.Service, error) {
 	r := cfg.Routing
-	deps := certificates.Deps{Store: postgres.NewDomains(pool), Queue: queue, Cipher: keys, Logger: logger.With("component", "certificates")}
+	deps := certificates.Deps{Store: postgres.NewDomains(pool), Queue: queue, Cipher: keys, Notifier: notifier, Logger: logger.With("component", "certificates")}
 	if dns != nil {
 		deps.DNS = dns
 	}

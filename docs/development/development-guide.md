@@ -167,6 +167,23 @@ Repasser ensuite à l'annuaire de production (valeur par défaut).
   d'exemple (secret généré à la volée, règles Semgrep de
   `internal/infrastructure/scanner/testdata`).
 
+## Notifications (ADR-013)
+
+- Paramètres → Notifications (administrateurs) : canaux Gotify, Telegram,
+  e-mail (serveur `DEPLOYOPS_SMTP_*`) et webhooks signés, événements
+  abonnés, envoi de test et historique des livraisons.
+- Les émetteurs (pipeline, certificats, tâches planifiées) n'appellent que
+  `Publish`, qui enregistre une livraison par canal puis met en file
+  `notification:send` ; le Worker envoie avec 8 nouvelles tentatives. Une
+  panne d'un canal ne change jamais le résultat d'un déploiement.
+- Essai local d'un webhook : `DEPLOYOPS_NOTIFICATIONS_ALLOW_INSECURE_HTTP=true`
+  sur l'API et le Worker, puis un canal vers `http://127.0.0.1:<port>`.
+  Vérifier `X-DeployOps-Signature: sha256=HMAC(secret, horodatage + "." + corps)`
+  avec `X-DeployOps-Timestamp`.
+- Les adaptateurs sont testés contre des doubles HTTP et un serveur SMTP
+  factice (STARTTLS, TLS implicite, refus de destinataire, certificat non
+  reconnu) : `go test ./internal/infrastructure/notify/`.
+
 ## Intégration continue
 
 `.github/workflows/ci.yml` exécute cinq jobs sans aucun secret externe :

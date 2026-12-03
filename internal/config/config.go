@@ -36,6 +36,8 @@ type Config struct {
 	Git        GitConfig
 	Deploy     DeployConfig
 	Routing    RoutingConfig
+	// Notifications configures outgoing notifications (ADR-013).
+	Notifications NotificationsConfig
 	// MetricsToken protects /metrics (API and Worker); empty disables it.
 	MetricsToken Secret
 	// PublicURL is the external URL of DeployOps (e.g. https://deploy.example.com),
@@ -92,6 +94,35 @@ type RoutingConfig struct {
 
 // LetsEncryptProduction is the default ACME directory.
 const LetsEncryptProduction = "https://acme-v02.api.letsencrypt.org/directory"
+
+// NotificationsConfig configures notification senders (ADR-013).
+type NotificationsConfig struct {
+	// AllowInsecureHTTP accepts http:// Gotify and webhook URLs (tests).
+	AllowInsecureHTTP bool
+	// TelegramAPIURL is overridden in tests only.
+	TelegramAPIURL string
+	SMTP           SMTPConfig
+}
+
+// SMTP TLS modes.
+const (
+	SMTPStartTLS = "starttls"
+	SMTPTLS      = "tls"
+	SMTPNone     = "none"
+)
+
+// SMTPConfig is the server used by email channels; empty Host disables
+// them.
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	Username string
+	Password Secret
+	From     string
+	// TLS is starttls (default), tls (implicit) or none (local relay,
+	// never with authentication).
+	TLS string
+}
 
 type GitConfig struct {
 	// AllowInsecureHTTP accepts http:// provider API URLs (tests, labs).
@@ -273,6 +304,29 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		r.CloudflareAPIURL = "https://api.cloudflare.com/client/v4"
 	}
 
+	n := &cfg.Notifications
+	n.AllowInsecureHTTP = l.bool("NOTIFICATIONS_ALLOW_INSECURE_HTTP", false)
+	n.TelegramAPIURL = l.httpURL("TELEGRAM_API_URL")
+	if n.TelegramAPIURL == "" {
+		n.TelegramAPIURL = "https://api.telegram.org"
+	}
+	n.SMTP.Host = l.string("SMTP_HOST", "")
+	n.SMTP.Port = l.int("SMTP_PORT", 587, 1, 65535)
+	n.SMTP.Username = l.string("SMTP_USERNAME", "")
+	n.SMTP.Password = l.secret("SMTP_PASSWORD", false)
+	n.SMTP.From = l.string("SMTP_FROM", "")
+	n.SMTP.TLS = l.string("SMTP_TLS", SMTPStartTLS)
+	switch {
+	case n.SMTP.TLS != SMTPStartTLS && n.SMTP.TLS != SMTPTLS && n.SMTP.TLS != SMTPNone:
+		l.fail("SMTP_TLS", "expected starttls, tls or none")
+	case n.SMTP.Host != "" && (n.SMTP.From == "" || !strings.Contains(n.SMTP.From, "@") || strings.ContainsAny(n.SMTP.From, "\r\n")):
+		l.fail("SMTP_FROM", "a sender address is required with %sSMTP_HOST", Prefix)
+	case n.SMTP.TLS == SMTPNone && n.SMTP.Username != "":
+		l.fail("SMTP_TLS", "authentication requires an encrypted connection (starttls or tls)")
+	case n.SMTP.Username != "" && !n.SMTP.Password.IsSet():
+		l.fail("SMTP_PASSWORD", "required with %sSMTP_USERNAME", Prefix)
+	}
+
 	if cfg.Auth.SessionIdleTimeout > cfg.Auth.SessionTTL {
 		l.fail("SESSION_IDLE_TIMEOUT", "must not exceed %sSESSION_TTL (%s)", Prefix, cfg.Auth.SessionTTL)
 	}
@@ -309,6 +363,8 @@ func (c Config) LogValue() slog.Value {
 		slog.String("traefik_dir", c.Routing.TraefikDir),
 		slog.String("traefik_container", c.Routing.TraefikContainer),
 		slog.String("acme_directory_url", c.Routing.ACMEDirectoryURL),
+		slog.String("smtp_host", c.Notifications.SMTP.Host),
+		slog.String("smtp_tls", c.Notifications.SMTP.TLS),
 		slog.Any("public_addrs", c.Routing.PublicAddrs),
 		slog.String("health_check_timeout", c.Health.CheckTimeout.String()),
 		slog.Int("database_max_conns", int(c.Database.MaxConns)),

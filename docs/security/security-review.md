@@ -96,3 +96,9 @@ Ces contrôles sont rejoués par la CI (job « Sécurité du dépôt »).
    honorés (annotations de l'auteur du code) ; le Security Gate porte sur
    les dépendances, l'image et les secrets, que le dépôt ne peut plus
    masquer.
+6. **Destinations des notifications** : les URL Gotify et webhook sont
+   choisies par les administrateurs ; DeployOps peut donc émettre des
+   requêtes vers le réseau de l'hôte (pas de filtrage des adresses
+   privées, utile pour un Gotify interne). Les redirections ne sont pas
+   suivies, HTTPS est exigé hors tests et les erreurs n'exposent ni URL ni
+   jeton (ADR-013).

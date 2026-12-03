@@ -96,3 +96,12 @@ WHERE token = $1;
 -- name: PurgeHTTPChallenges :execrows
 DELETE FROM acme_http_challenges
 WHERE expires_at <= $1;
+
+-- name: ListExpiringCertificates :many
+-- Certificats expirant avant la date donnée (avertissements, ADR-013).
+SELECT d.id, d.hostname, c.not_after::timestamptz AS not_after
+FROM domains d
+JOIN certificates c ON c.domain_id = d.id
+WHERE d.tls <> 'none' AND c.not_after IS NOT NULL AND c.not_after < sqlc.arg(before)::timestamptz
+ORDER BY c.not_after
+LIMIT sqlc.arg(max_items);

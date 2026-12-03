@@ -97,10 +97,10 @@ la machine à états du pipeline (phase 3).
 
 | Tâche | Vérification |
 |---|---|
-| [ ] Notifications Gotify, Telegram, email, webhooks (asynchrones) | Tests avec doubles |
-| [ ] Journal d'audit des actions sensibles | Tests |
-| [ ] Métriques techniques minimales | Test des endpoints |
-| [ ] Durcissement de sécurité (en-têtes, CORS, revue) | Revue de sécurité |
+| [x] Notifications Gotify, Telegram, email, webhooks (asynchrones) | Tests avec doubles HTTP et serveur SMTP factice (STARTTLS, TLS) ; envoi réel API → Worker → webhook signé ; [ADR-013](../decisions/ADR-013-notifications.md) |
+| [x] Journal d'audit des actions sensibles | Tests (middleware, PostgreSQL, API, interface) |
+| [x] Métriques techniques minimales | Test des endpoints (`/metrics` API et Worker, jeton Bearer) |
+| [x] Durcissement de sécurité (en-têtes, CORS, revue) | [Revue de sécurité](../security/security-review.md) |
 | [ ] Tests end-to-end des parcours critiques | Pipeline E2E verte |
 | [ ] Images de livraison épinglées, scans du dépôt en CI | CI |
 | [ ] Installation Docker Compose documentée et testée | Installation sur VM vierge |

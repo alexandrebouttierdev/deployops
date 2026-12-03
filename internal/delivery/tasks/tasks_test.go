@@ -3,16 +3,20 @@ package tasks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 
+	"deployops/internal/domain/notification"
 	"deployops/internal/infrastructure/queue"
 	"deployops/internal/metrics"
+	"deployops/internal/usecase/notifications"
 	"deployops/internal/usecase/pipeline"
 )
 
@@ -131,6 +135,76 @@ func TestInstrument(t *testing.T) {
 	} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, b.String())
+		}
+	}
+}
+
+type recordingNotifier struct{ events []notification.Event }
+
+func (r *recordingNotifier) Publish(_ context.Context, e notification.Event) {
+	r.events = append(r.events, e)
+}
+
+type notifier struct {
+	final  []bool
+	err    error
+	pruned bool
+}
+
+func (n *notifier) Deliver(_ context.Context, _ uuid.UUID, final bool) error {
+	n.final = append(n.final, final)
+	return n.err
+}
+func (n *notifier) Reconcile(context.Context) (int, error) { return 0, nil }
+func (n *notifier) Prune(context.Context) (int64, error) {
+	n.pruned = true
+	return 0, nil
+}
+
+func TestNotificationSendHandler(t *testing.T) {
+	n := &notifier{}
+	mux := NewMux(Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Notifications: n})
+	task := asynq.NewTask(queue.TypeNotificationSend, []byte(uuid.NewString()))
+	if err := mux.ProcessTask(context.Background(), task); err != nil || len(n.final) != 1 {
+		t.Fatalf("deliver: %v", err)
+	}
+	n.err = fmt.Errorf("%w: 404", notifications.ErrPermanent)
+	if err := mux.ProcessTask(context.Background(), task); !errors.Is(err, asynq.SkipRetry) {
+		t.Fatalf("permanent failures are not retried: %v", err)
+	}
+	n.err = errors.New("timeout")
+	if err := mux.ProcessTask(context.Background(), task); err == nil || errors.Is(err, asynq.SkipRetry) {
+		t.Fatalf("transient failures are retried: %v", err)
+	}
+	if err := mux.ProcessTask(context.Background(), asynq.NewTask(queue.TypeNotificationSend, []byte("x"))); !errors.Is(err, asynq.SkipRetry) {
+		t.Fatalf("bad payload: %v", err)
+	}
+}
+
+func TestNotifyFailures(t *testing.T) {
+	rec := &recordingNotifier{}
+	day := time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC)
+	mw := NotifyFailures(rec, func() time.Time { return day })
+	failing := mw(asynq.HandlerFunc(func(context.Context, *asynq.Task) error { return errors.New("token s3cret rejected") }))
+	ok := mw(asynq.HandlerFunc(func(context.Context, *asynq.Task) error { return nil }))
+
+	// Outside an Asynq server there is no retry left: the failure is final.
+	if err := failing.ProcessTask(context.Background(), asynq.NewTask(TypeGitVerifyConnections, nil)); err == nil {
+		t.Fatal("the error is returned")
+	}
+	_ = ok.ProcessTask(context.Background(), asynq.NewTask(TypeGitVerifyConnections, nil))
+	_ = failing.ProcessTask(context.Background(), asynq.NewTask(queue.TypeNotificationSend, nil)) // not scheduled
+	if len(rec.events) != 1 {
+		t.Fatalf("events %+v", rec.events)
+	}
+	e := rec.events[0]
+	if e.Type != notification.TaskFailed || e.DedupKey != "task.failed:git:verify-connections:2026-12-03" ||
+		!strings.Contains(e.Title, "connexions Git") || strings.Contains(e.Text, "s3cret") {
+		t.Fatalf("event %+v", e)
+	}
+	for _, p := range Periodic() {
+		if _, ok := taskLabels[p.Task.Type()]; !ok {
+			t.Errorf("periodic task %s has no label", p.Task.Type())
 		}
 	}
 }

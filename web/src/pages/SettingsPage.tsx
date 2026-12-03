@@ -3,6 +3,7 @@ import { Panel } from "@/components/layout/Panel";
 import { can } from "@/features/auth/schemas";
 import { useCurrentUser } from "@/features/auth/session";
 import { DNSProvidersPanel } from "@/features/domains/DNSProvidersPanel";
+import { NotificationsPanel } from "@/features/notifications/NotificationsPanel";
 import { env } from "@/lib/env";
 
 export function SettingsPage() {
@@ -17,7 +18,7 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="Paramètres"
-        description="Réglages de cette instance et comptes des fournisseurs DNS."
+        description="Réglages de cette instance, fournisseurs DNS et notifications."
       />
       <Panel title="Cette instance">
         <dl className="divide-y divide-line">
@@ -32,6 +33,11 @@ export function SettingsPage() {
       {can(user, "domains:write") && (
         <div className="mt-6">
           <DNSProvidersPanel canManage={can(user, "settings:manage")} />
+        </div>
+      )}
+      {can(user, "settings:manage") && (
+        <div className="mt-6">
+          <NotificationsPanel />
         </div>
       )}
     </>

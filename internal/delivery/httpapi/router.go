@@ -31,6 +31,7 @@ type Dependencies struct {
 	Domains        DomainService
 	DNSProviders   DNSProviderService
 	Security       SecurityService
+	Notifications  NotificationService
 	// Metrics, when set, records request counts and latencies; MetricsToken
 	// protects GET /metrics (empty: disabled).
 	Metrics      *metrics.Registry
@@ -193,6 +194,16 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		authed.PATCH("/dns-providers/:id", h.update)
 		authed.POST("/dns-providers/:id/verify", h.verify)
 		authed.DELETE("/dns-providers/:id", h.remove)
+	}
+
+	if deps.Notifications != nil {
+		h := &notificationHandlers{svc: deps.Notifications, logger: deps.Logger}
+		authed.GET("/notification-channels", h.list)
+		authed.POST("/notification-channels", h.create)
+		authed.PATCH("/notification-channels/:id", h.update)
+		authed.DELETE("/notification-channels/:id", h.remove)
+		authed.POST("/notification-channels/:id/test", h.test)
+		authed.GET("/notification-channels/:id/deliveries", h.deliveries)
 	}
 
 	r.NoRoute(func(c *gin.Context) {
