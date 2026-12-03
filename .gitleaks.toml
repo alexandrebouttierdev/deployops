@@ -1,0 +1,11 @@
+# Configuration Gitleaks du dépôt DeployOps (make security-scan).
+# Les règles par défaut s'appliquent ; seule exception : les tags d'image
+# générés par DeployOps (deployops/<slug>:<sha12>-<id8>, cf.
+# deployment.ImageTag), que la règle generic-api-key prend pour des clés.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Tags d'image DeployOps (préfixe de commit et de déploiement)"
+regexTarget = "line"
+regexes = ['''deployops/[a-z0-9-]+:[0-9a-f]{12}-[0-9a-f]{8}''']

@@ -86,6 +86,10 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
+// gitleaksConfig is the configuration imposed on Gitleaks: its default
+// rules, nothing from the analysed repository.
+const gitleaksConfig = "[extend]\nuseDefault = true\n"
+
 // Runner runs scanners with the Docker CLI.
 type Runner struct{ o Options }
 
@@ -97,7 +101,9 @@ func (r *Runner) Image(s security.Scanner) string { return r.o.Images[s] }
 
 // Request describes what to scan.
 type Request struct {
-	// SourceDir is the checked-out repository.
+	// SourceDir is the checked-out repository, a disposable copy: the
+	// runner may remove files that would let the repository weaken its
+	// own scan.
 	SourceDir string
 	// Dockerfile is relative to SourceDir.
 	Dockerfile string
@@ -245,10 +251,20 @@ func (r *Runner) scan(ctx context.Context, s security.Scanner, req Request, res 
 
 	switch s {
 	case security.Gitleaks:
-		if _, err := r.docker(ctx, container{scanner: s, mounts: []string{src, out + ":/out"}, args: []string{
-			"dir", srcMount, "--report-format", "json", "--report-path", "/out/report.json",
-			"--redact=100", "--no-banner", "--exit-code", "0", "--log-level", "error",
-		}}); err != nil {
+		// The analysed repository must not weaken its own scan: DeployOps
+		// imposes the default rules (above a .gitleaks.toml of the
+		// repository), ignores gitleaks:allow comments and removes the
+		// .gitleaksignore that Gitleaks always reads from the scanned
+		// directory (the checkout is disposable, the build is done).
+		if err := os.Remove(filepath.Join(req.SourceDir, ".gitleaksignore")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("neutralisation du .gitleaksignore impossible : %w", err)
+		}
+		if _, err := r.docker(ctx, container{scanner: s, mounts: []string{src, out + ":/out"},
+			env: []string{"GITLEAKS_CONFIG_TOML=" + gitleaksConfig}, args: []string{
+				"dir", srcMount, "--report-format", "json", "--report-path", "/out/report.json",
+				"--redact=100", "--no-banner", "--exit-code", "0", "--log-level", "error",
+				"--ignore-gitleaks-allow", "--gitleaks-ignore-path", "/tmp",
+			}}); err != nil {
 			return err
 		}
 		data, err := report("report.json")

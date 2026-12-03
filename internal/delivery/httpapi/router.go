@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -68,7 +69,8 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		}
 	}
 
-	r.Use(requestID(), accessLog(deps.Logger), recovery(deps.Logger))
+	r.Use(requestID(), accessLog(deps.Logger), recovery(deps.Logger),
+		securityHeaders(strings.HasPrefix(deps.PublicURL, "https://")), cors(deps.TrustedOrigins))
 
 	r.GET("/health", gin.WrapF(deps.Probe.Liveness))
 	r.GET("/ready", gin.WrapF(deps.Probe.Readiness))

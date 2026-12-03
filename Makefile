@@ -165,6 +165,17 @@ web-build: ## Build de production du frontend
 openapi-lint: ## Valide api/openapi.yaml (Redocly, règles recommandées)
 	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint --format=stylish api/openapi.yaml
 
+## ---------------------------------------------------------------- Sécurité du dépôt
+
+GOVULNCHECK_VERSION := v1.9.0
+GITLEAKS_IMAGE      := zricethezav/gitleaks:v8.30.1
+
+.PHONY: security-scan
+security-scan: ## govulncheck (code atteignable), Gitleaks (tout l'historique), pnpm audit
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	$(DOCKER) run --rm --network none -v "$(CURDIR):/repo:ro" $(GITLEAKS_IMAGE) git /repo --redact=100 --no-banner --exit-code 1
+	cd $(WEB_DIR) && $(PNPM) audit
+
 ## ---------------------------------------------------------------- Global
 
 .PHONY: check clean

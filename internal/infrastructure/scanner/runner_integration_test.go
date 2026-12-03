@@ -48,10 +48,16 @@ func TestRunAllScanners(t *testing.T) {
 	write(t, src, "package.json", `{"name":"sample","version":"1.0.0","dependencies":{"lodash":"4.17.15"}}`)
 	write(t, src, "package-lock.json", `{"name":"sample","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"sample","version":"1.0.0","dependencies":{"lodash":"4.17.15"}},"node_modules/lodash":{"version":"4.17.15","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.15.tgz"}}}`)
 	write(t, src, "config/prod.env", "API_URL=https://api.example.com\nGITHUB_TOKEN="+token+"\n")
+	// The repository tries to silence its own secret scan: an allowlist
+	// for every path, an ignore file and an inline gitleaks:allow.
+	write(t, src, ".gitleaks.toml", "[extend]\nuseDefault = true\n[[allowlists]]\npaths = [\".*\"]\n")
+	write(t, src, ".gitleaksignore", "/src/config/prod.env:github-pat:2\n")
+	write(t, src, "config/other.env", "TOKEN="+fakeGitHubToken()+" # gitleaks:allow\n")
 
-	out, err := exec.Command("docker", "pull", "-q", "alpine:3").CombinedOutput()
-	if err != nil {
-		t.Fatalf("pull: %v %s", err, out)
+	if exec.Command("docker", "image", "inspect", "alpine:3").Run() != nil {
+		if out, err := exec.Command("docker", "pull", "-q", "alpine:3").CombinedOutput(); err != nil {
+			t.Fatalf("pull: %v %s", err, out)
+		}
 	}
 	id, err := exec.Command("docker", "image", "inspect", "--format", "{{.Id}}", "alpine:3").Output()
 	if err != nil {
@@ -89,8 +95,8 @@ func TestRunAllScanners(t *testing.T) {
 	if len(results) != len(security.Scanners) {
 		t.Fatalf("%d results", len(results))
 	}
-	if g := by[security.Gitleaks]; len(g.Findings) != 1 || g.Findings[0].Location != "config/prod.env:2" {
-		t.Fatalf("gitleaks %+v", g.Findings)
+	if g := by[security.Gitleaks]; len(g.Findings) != 2 {
+		t.Fatalf("gitleaks must ignore the repository's own allowlists: %+v", g.Findings)
 	}
 	if h := by[security.Hadolint]; len(h.Findings) == 0 || !strings.HasPrefix(h.Findings[0].Location, "Dockerfile:") {
 		t.Fatalf("hadolint %+v", h.Findings)
@@ -110,7 +116,7 @@ func TestRunAllScanners(t *testing.T) {
 	}
 
 	gate := security.Evaluate(security.DefaultPolicy(), results)
-	if gate.Status != security.GateFailed || gate.Secrets != 1 || strings.Contains(gate.Summary(), token) {
+	if gate.Status != security.GateFailed || gate.Secrets != 2 || strings.Contains(gate.Summary(), token) {
 		t.Fatalf("gate %+v", gate)
 	}
 
