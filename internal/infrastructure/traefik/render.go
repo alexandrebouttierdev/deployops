@@ -60,6 +60,10 @@ type Core struct {
 	// ACMEUpstream over HTTPS with a certificate from ConsoleResolver;
 	// empty when the console is exposed otherwise (ADR-014).
 	Console string
+	// ConsoleHTTPOnly serves the console on the HTTP entrypoint, without
+	// certificate or redirection: HTTPS is terminated before Traefik, by
+	// Cloudflare Tunnel (ADR-016).
+	ConsoleHTTPOnly bool
 }
 
 var (
@@ -230,6 +234,12 @@ func RenderCore(core Core) ([]byte, error) {
 			return nil, fmt.Errorf("invalid console %q (a hostname and the API upstream are required)", core.Console)
 		}
 		rule := HostRule(core.Console)
+		if core.ConsoleHTTPOnly {
+			cfg.HTTP.Routers[consoleHTTP] = Router{
+				EntryPoints: []string{EntryPointWeb}, Rule: rule, Priority: PriorityExact, Service: "deployops-api",
+			}
+			return encode(cfg)
+		}
 		cfg.HTTP.Routers[consoleHTTPS] = Router{
 			EntryPoints: []string{EntryPointWebSecure}, Rule: rule, Priority: PriorityExact,
 			Service: "deployops-api", TLS: &RouterTLS{CertResolver: ConsoleResolver},

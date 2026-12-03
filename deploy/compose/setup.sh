@@ -48,7 +48,14 @@ install -d -o "${UID_GID%:*}" -g "${UID_GID#*:}" -m 0750 \
 install -d -o "${UID_GID%:*}" -g "${UID_GID#*:}" -m 0700 "$data/traefik-acme"
 echo "Répertoire de données prêt : $data"
 
-for key in DEPLOYOPS_PUBLIC_URL DEPLOYOPS_PUBLIC_IPV4; do
+required=(DEPLOYOPS_PUBLIC_URL DEPLOYOPS_PUBLIC_IPV4)
+if [[ "$(value DEPLOYOPS_EXPOSURE)" == cloudflare-tunnel ]]; then
+  required=(DEPLOYOPS_PUBLIC_URL CLOUDFLARE_TUNNEL_TOKEN)
+  if [[ "$(value COMPOSE_PROFILES)" != *tunnel* ]]; then
+    echo "À compléter dans .env : COMPOSE_PROFILES=tunnel (démarre cloudflared)" >&2
+  fi
+fi
+for key in "${required[@]}"; do
   if [[ -z "$(value "$key")" || "$(value "$key")" == *example.com* ]]; then
     echo "À compléter dans .env : $key" >&2
   fi

@@ -1,0 +1,25 @@
+# Cloudflare Tunnel pour l'installation native (ADR-016), seulement en mode
+# DEPLOYOPS_EXPOSURE=cloudflare-tunnel : connexion sortante vers Cloudflare,
+# qui relaie le trafic public vers Traefik (http://deployops-traefik:80).
+# Adresse fixe 172.31.250.20 : seul client dont Traefik garde les en-têtes
+# X-Forwarded-*. Le jeton est lu dans /etc/deployops/cloudflared.env
+# (root:root, 0600) : TUNNEL_TOKEN=<jeton du tunnel>.
+[Unit]
+Description=DeployOps Cloudflare Tunnel
+After=deployops-traefik.service
+Requires=deployops-traefik.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f deployops-cloudflared
+ExecStart=/usr/bin/docker run --rm --name deployops-cloudflared \
+  --network deployops-edge --ip 172.31.250.20 \
+  --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+  --env-file /etc/deployops/cloudflared.env \
+  cloudflare/cloudflared:2026.11.1 tunnel --no-autoupdate run
+ExecStop=/usr/bin/docker stop deployops-cloudflared
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

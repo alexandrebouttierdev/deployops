@@ -344,6 +344,26 @@ func TestRoutingConfig(t *testing.T) {
 	}
 }
 
+func TestExposureConfig(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil || cfg.Routing.Exposure != ExposureDirect || cfg.Routing.ExternalHTTPS() {
+		t.Fatalf("default exposure %q %v", cfg.Routing.Exposure, err)
+	}
+	cfg, err = Load(env(map[string]string{"EXPOSURE": "cloudflare-tunnel", "PUBLIC_URL": "https://deploy.example.com"}))
+	if err != nil || !cfg.Routing.ExternalHTTPS() {
+		t.Fatalf("tunnel %+v %v", cfg.Routing, err)
+	}
+	for _, vars := range []map[string]string{
+		{"EXPOSURE": "tunnel"},
+		{"EXPOSURE": "cloudflare-tunnel", "PUBLIC_URL": "http://deploy.example.com"},
+		{"EXPOSURE": "cloudflare-tunnel", "PUBLIC_URL": "https://deploy.example.com", "PUBLIC_IPV4": "203.0.113.10"},
+	} {
+		if _, err := Load(env(vars)); err == nil || !strings.Contains(err.Error(), Prefix+"EXPOSURE") {
+			t.Errorf("%v not reported: %v", vars, err)
+		}
+	}
+}
+
 func TestNotificationsConfig(t *testing.T) {
 	cfg, err := Load(env(nil))
 	if err != nil {

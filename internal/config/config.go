@@ -69,8 +69,20 @@ type DeployConfig struct {
 	SemgrepConfig string
 }
 
+// Exposure modes (ADR-016).
+const (
+	// ExposureDirect: Traefik receives Internet traffic on ports 80 and
+	// 443 and obtains the certificates.
+	ExposureDirect = "direct"
+	// ExposureCloudflareTunnel: cloudflared forwards the traffic to Traefik
+	// over plain HTTP; Cloudflare terminates HTTPS.
+	ExposureCloudflareTunnel = "cloudflare-tunnel"
+)
+
 // RoutingConfig configures Traefik, DNS and certificates (ADR-010, ADR-011).
 type RoutingConfig struct {
+	// Exposure is ExposureDirect or ExposureCloudflareTunnel (ADR-016).
+	Exposure string
 	// TraefikDir is the managed directory (host path).
 	TraefikDir string
 	// TraefikMountDir is the same directory as seen by Traefik.
@@ -97,6 +109,9 @@ type RoutingConfig struct {
 	// CloudflareAPIURL is overridden in tests only.
 	CloudflareAPIURL string
 }
+
+// ExternalHTTPS reports that HTTPS is terminated before Traefik.
+func (r RoutingConfig) ExternalHTTPS() bool { return r.Exposure == ExposureCloudflareTunnel }
 
 // LetsEncryptProduction is the default ACME directory.
 const LetsEncryptProduction = "https://acme-v02.api.letsencrypt.org/directory"
@@ -304,6 +319,19 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		l.fail("TRAEFIK_CONSOLE_ROUTE", "requires an https PUBLIC_URL and TRAEFIK_ACME_UPSTREAM")
 	}
 	r.PublicAddrs = append(l.ips("PUBLIC_IPV4", true), l.ips("PUBLIC_IPV6", false)...)
+	r.Exposure = l.string("EXPOSURE", ExposureDirect)
+	switch r.Exposure {
+	case ExposureDirect:
+	case ExposureCloudflareTunnel:
+		if !strings.HasPrefix(cfg.PublicURL, "https://") {
+			l.fail("EXPOSURE", "cloudflare-tunnel requires an https PUBLIC_URL")
+		}
+		if len(r.PublicAddrs) > 0 {
+			l.fail("EXPOSURE", "cloudflare-tunnel: leave PUBLIC_IPV4 and PUBLIC_IPV6 empty, domains resolve to Cloudflare")
+		}
+	default:
+		l.fail("EXPOSURE", "must be %s or %s, got %q", ExposureDirect, ExposureCloudflareTunnel, r.Exposure)
+	}
 	r.DNSResolver = l.string("DNS_RESOLVER", "")
 	if r.DNSResolver != "" {
 		if _, _, err := net.SplitHostPort(r.DNSResolver); err != nil {
@@ -385,6 +413,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("traefik_dir", c.Routing.TraefikDir),
 		slog.String("traefik_container", c.Routing.TraefikContainer),
 		slog.Bool("traefik_console_route", c.Routing.ConsoleRoute),
+		slog.String("exposure", c.Routing.Exposure),
 		slog.String("acme_directory_url", c.Routing.ACMEDirectoryURL),
 		slog.String("smtp_host", c.Notifications.SMTP.Host),
 		slog.String("smtp_tls", c.Notifications.SMTP.TLS),

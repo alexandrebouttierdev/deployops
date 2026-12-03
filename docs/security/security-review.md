@@ -85,6 +85,7 @@ Ces contrôles sont rejoués par la CI (job « Sécurité du dépôt »).
 | Aucun secret dans les labels ou fichiers | pas de provider Docker ; certificats référencés par chemin | ✔ |
 | Permissions ACME | clés `0600`, compte ACME chiffré en base | ✔ |
 | Réseaux dédiés, exposition minimale | Traefik rattaché au réseau de chaque environnement, pas de réseau partagé entre applications | ✔ |
+| En-têtes de transfert de confiance | `X-Forwarded-*` conservés seulement depuis l'adresse fixe de `cloudflared` (mode Cloudflare Tunnel), remplacés pour tout autre client ; adresses dynamiques du réseau `edge` hors des adresses fixes (`ip_range`) ; testé par `make test-install` (ADR-016) | ✔ |
 
 ## Risques résiduels et recommandations
 

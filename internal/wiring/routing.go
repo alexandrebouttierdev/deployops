@@ -38,7 +38,9 @@ func Domains(cfg config.Config, pool *pgxpool.Pool, queue domains.Queue, logger 
 		Resolver:     NewResolver(cfg.Routing.DNSResolver),
 		Queue:        queue,
 		Logger:       logger.With("component", "domains"),
-	}, domains.Options{ExpectedAddrs: cfg.Routing.PublicAddrs, ReservedHosts: reserved})
+	}, domains.Options{
+		ExpectedAddrs: cfg.Routing.PublicAddrs, ReservedHosts: reserved, ExternalHTTPS: cfg.Routing.ExternalHTTPS(),
+	})
 }
 
 // DNSProviders builds the DNS provider use case.
@@ -63,15 +65,19 @@ func Routing(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, lo
 	if r.TraefikContainer != "" {
 		networks = traefikNetworks{c: docker.Client{Bin: cfg.Deploy.DockerBin}, container: r.TraefikContainer}
 	}
-	core := traefik.Core{ACMEUpstream: r.ACMEUpstream, API: true}
+	core := traefik.Core{ACMEUpstream: r.ACMEUpstream, API: true, ConsoleHTTPOnly: r.ExternalHTTPS()}
 	if r.ConsoleRoute {
 		if u, err := url.Parse(cfg.PublicURL); err == nil {
 			core.Console = u.Hostname()
 		}
 	}
 	proxy := traefikProxy{store: store, core: core}
-	return routing.NewService(postgres.NewDomains(pool), postgres.NewApplications(pool), keys, proxy, networks,
-		logger.With("component", "routing"), nil), nil
+	svc := routing.NewService(postgres.NewDomains(pool), postgres.NewApplications(pool), keys, proxy, networks,
+		logger.With("component", "routing"), nil)
+	if r.ExternalHTTPS() {
+		svc.WithExternalHTTPS()
+	}
+	return svc, nil
 }
 
 // Certificates builds the certificate use case. In the API only HTTP-01

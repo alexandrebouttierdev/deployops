@@ -2,7 +2,8 @@
 
 Tout DeployOps tourne dans le projet Compose `deployops`
 ([deploy/compose/compose.yaml](../../deploy/compose/compose.yaml)). Les
-prérequis sont dans [README.md](README.md).
+prérequis sont dans [README.md](README.md). À domicile, sans port ouvert :
+[homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md).
 
 ## 1. Image
 
@@ -114,5 +115,8 @@ L'API reste joignable en local sur `http://127.0.0.1:8080` (tunnel SSH :
 l'image construite : `setup.sh`, démarrage, console via Traefik (HTTPS,
 redirection, en-têtes), création de l'administrateur, connexion, refus d'un
 `X-Forwarded-For` client, sauvegarde, perte simulée, restauration, refus d'une
-restauration avec une mauvaise clé. Il n'a pas encore été exécuté sur une VM
+restauration avec une mauvaise clé, mise à jour, puis passage en mode
+Cloudflare Tunnel avec un `cloudflared` simulé
+([homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md#ce-qui-a-été-testé)).
+Il n'a pas encore été exécuté sur une VM
 vierge avec un vrai nom de domaine et un vrai certificat Let's Encrypt.

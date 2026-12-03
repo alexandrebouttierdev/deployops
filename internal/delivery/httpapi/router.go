@@ -47,6 +47,9 @@ type Dependencies struct {
 	WebhookLimiter Limiter
 	// PublicURL is the external URL of DeployOps, used to show webhook URLs.
 	PublicURL string
+	// Exposure is the exposure mode of the platform (ADR-016): "direct" or
+	// "cloudflare-tunnel"; empty means "direct".
+	Exposure string
 	// TrustedProxies lists the IPs/CIDRs allowed to set forwarding headers.
 	TrustedProxies []string
 	// TrustedOrigins lists the browser origins, besides the API's own, that
@@ -128,6 +131,7 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	// Routes below require an authenticated session.
 	authed := v1.Group("", authH.requireSession)
 	authed.GET("/auth/me", authH.me)
+	authed.GET("/platform", platformInfo(deps.Exposure))
 
 	if usersH != nil {
 		authed.PUT("/auth/password", usersH.changePassword)

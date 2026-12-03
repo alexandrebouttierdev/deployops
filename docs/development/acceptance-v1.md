@@ -73,6 +73,7 @@ Les critères ◐ et ✗ sont couverts par la [validation sur VM](#validation-su
 |---|---|---|
 | Installation Docker Compose documentée et testée | [docker-compose.md](../installation/docker-compose.md) ; `make test-install` (job « Livraison ») : installation, console HTTPS, connexion | ✔ (VM vierge avec vrai domaine : ✗) |
 | Installation native systemd documentée et testée | [native.md](../installation/native.md) ; `make test-native` (job « Installation native (systemd) ») : guide déroulé sous systemd sur une VM Ubuntu jetable, console via Traefik, git/build/Compose sous le durcissement du Worker | ✔ (redémarrage complet d'un serveur : ✗) |
+| Exposition sans port ouvert (Cloudflare Tunnel, [ADR-016](../decisions/ADR-016-cloudflare-tunnel.md)) | domaines sans certificat, routes HTTP sans redirection, console HTTP (tests unitaires) ; `make test-install` : bascule en mode tunnel, `cloudflared` simulé à son adresse (console, connexion, adresse du visiteur, `X-Forwarded-For` étranger ignoré) | ◐ (vrai tunnel : ✗) |
 | Mise à jour et restauration dans les deux modes | Compose : `make test-install` (sauvegarde, perte, restauration, mauvaise clé refusée, mise à jour) ; natif : `make test-native` (sauvegarde, perte, restauration, mise à jour) | ✔ |
 
 ## Validation sur VM
@@ -97,6 +98,14 @@ une VM en Docker Compose, une VM en natif.
 8. Redéployer la version précédente.
 9. Sauvegarder, mettre à jour (procédure du guide), restaurer.
 10. Natif seulement : redémarrer la VM ; tous les services repartent.
+
+**Homelab (Cloudflare Tunnel)**, sur la machine cible, en suivant
+[homelab-cloudflare-tunnel.md](../installation/homelab-cloudflare-tunnel.md) :
+zone active chez Cloudflare, `cloudflared` connecté, console en HTTPS par
+Cloudflare, une application publiée par le tunnel (route dédiée puis
+wildcard), webhook GitHub reçu par le tunnel, adresse du visiteur dans le
+journal d'audit, redémarrage de la machine (tunnel reconnecté seul). Les
+étapes Let's Encrypt (2, 5) ne s'appliquent pas à ce mode.
 
 Les certificats de production ne peuvent pas être renouvelés à la demande ;
 le renouvellement réel se constate à J-30 de l'expiration (tâche

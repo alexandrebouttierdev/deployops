@@ -69,6 +69,10 @@ type Options struct {
 	ReservedHosts []string
 	// DNSTimeout bounds one verification.
 	DNSTimeout time.Duration
+	// ExternalHTTPS: HTTPS is terminated before Traefik, by Cloudflare
+	// Tunnel (ADR-016). Domains are plain HTTP, without certificate nor
+	// managed DNS records.
+	ExternalHTTPS bool
 }
 
 // Deps are the collaborators of the use case.
@@ -211,9 +215,13 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, appID uuid.UUID
 	}
 	d.TLS = in.TLS
 	if d.TLS == "" {
-		d.TLS = route.TLSHTTP01
-		if route.IsWildcard(host) {
+		switch {
+		case s.opts.ExternalHTTPS:
+			d.TLS = route.TLSNone
+		case route.IsWildcard(host):
 			d.TLS = route.TLSDNS01
+		default:
+			d.TLS = route.TLSHTTP01
 		}
 	}
 	if in.TargetPort != nil {
@@ -234,7 +242,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, appID uuid.UUID
 	if err := s.checkProvider(ctx, d); err != nil {
 		return View{}, err
 	}
-	if err := d.Validate(); err != nil {
+	if err := s.validate(d); err != nil {
 		return View{}, err
 	}
 	created, err := s.Store.CreateDomain(ctx, d)
@@ -288,7 +296,7 @@ func (s *Service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	if err := s.checkProvider(ctx, d); err != nil {
 		return View{}, err
 	}
-	if err := d.Validate(); err != nil {
+	if err := s.validate(d); err != nil {
 		return View{}, err
 	}
 	d.UpdatedAt = s.Now()
@@ -500,6 +508,14 @@ func writeError(err error) error {
 		return invalid("dns_provider_id", "Fournisseur DNS introuvable.")
 	}
 	return err
+}
+
+// validate applies the rules of the exposure mode (ADR-011, ADR-016).
+func (s *Service) validate(d route.Domain) error {
+	if s.opts.ExternalHTTPS {
+		return d.ValidateExternalHTTPS()
+	}
+	return d.Validate()
 }
 
 func invalid(field, message string) error {

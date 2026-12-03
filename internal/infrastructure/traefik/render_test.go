@@ -101,6 +101,22 @@ func TestRenderCoreConsoleGolden(t *testing.T) {
 	}
 }
 
+func TestRenderCoreConsoleHTTPOnly(t *testing.T) {
+	got, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", API: true, Console: "deploy.example.com", ConsoleHTTPOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "core-console-http.yaml", got)
+	if _, err := Validate(got, mount); err != nil {
+		t.Fatalf("generated file does not validate: %v", err)
+	}
+	for _, absent := range []string{"websecure", "certResolver", "redirect"} {
+		if strings.Contains(string(got), absent) {
+			t.Errorf("%s in a console behind the tunnel:\n%s", absent, got)
+		}
+	}
+}
+
 func TestValidateRejectsForeignResolver(t *testing.T) {
 	got, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", Console: "deploy.example.com"})
 	if err != nil {

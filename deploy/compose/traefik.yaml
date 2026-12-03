@@ -12,6 +12,11 @@ global:
 entryPoints:
   web:
     address: ":80"
+    # cloudflared (ADR-016) transmet l'adresse du visiteur : ses en-têtes
+    # X-Forwarded-* sont conservés, ceux de tout autre client remplacés.
+    # Adresse fixe du réseau edge (EDGE_CLOUDFLARED_IP).
+    forwardedHeaders:
+      trustedIPs: ["172.31.250.20"]
   websecure:
     address: ":443"
   # API en lecture pour DeployOps : jamais publiée hors de la machine.

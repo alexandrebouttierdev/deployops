@@ -81,8 +81,39 @@ type Service struct {
 	networks Networks
 	logger   *slog.Logger
 	now      func() time.Time
+	// externalHTTPS: Cloudflare Tunnel terminates HTTPS (ADR-016).
+	externalHTTPS bool
 	// mu serializes projections: they read the database then write files.
 	mu sync.Mutex
+}
+
+// WithExternalHTTPS projects every route as plain HTTP: HTTPS is
+// terminated before Traefik, by Cloudflare Tunnel (ADR-016).
+func (s *Service) WithExternalHTTPS() *Service {
+	s.externalHTTPS = true
+	return s
+}
+
+func (s *Service) site(project string, domains []route.Domain, certs map[uuid.UUID]bool) Site {
+	site := BuildSite(project, domains, certs)
+	if s.externalHTTPS {
+		site = ExternalHTTPSSite(site)
+	}
+	return site
+}
+
+// ExternalHTTPSSite adapts site to an HTTPS proxy placed before Traefik
+// (ADR-016): requests reach Traefik over plain HTTP, so a Traefik redirect
+// to HTTPS would loop; visitors always use HTTPS, so a redirection to the
+// primary domain targets https.
+func ExternalHTTPSSite(site Site) Site {
+	out := Site{Project: site.Project, Routes: make([]Route, len(site.Routes))}
+	for i, r := range site.Routes {
+		r.TLS, r.RedirectHTTPS, r.Certificate = false, false, ""
+		r.RedirectToTLS = r.RedirectTo != ""
+		out.Routes[i] = r
+	}
+	return out
 }
 
 // NewService assembles the use case. networks may be nil (no attachment).
@@ -121,7 +152,7 @@ func (s *Service) SyncEnvironment(ctx context.Context, t route.Target) error {
 	if len(domains) == 0 {
 		return errors.Join(certErr, s.proxy.RemoveSite(project))
 	}
-	if err := s.proxy.ApplySite(ctx, BuildSite(project, domains, certs)); err != nil {
+	if err := s.proxy.ApplySite(ctx, s.site(project, domains, certs)); err != nil {
 		return errors.Join(certErr, err)
 	}
 	return errors.Join(certErr, s.attach(ctx, project))
@@ -163,7 +194,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			apps[t.ApplicationID] = app
 		}
 		if hasEnvironment(app, t.Environment) {
-			sites = append(sites, BuildSite(application.ComposeProject(app.Slug, t.Environment), ds, certs))
+			sites = append(sites, s.site(application.ComposeProject(app.Slug, t.Environment), ds, certs))
 		}
 	}
 	slices.SortFunc(sites, func(a, b Site) int {

@@ -221,3 +221,37 @@ func TestReconcile(t *testing.T) {
 		t.Fatalf("attached %v", nets.attached)
 	}
 }
+
+func TestExternalHTTPS(t *testing.T) {
+	svc, store, proxy, _, app := setup()
+	svc.WithExternalHTTPS()
+	primary := dom(app.ID, application.Production, "shop.example.com", route.TLSNone)
+	primary.IsPrimary = true
+	www := dom(app.ID, application.Production, "www.example.com", route.TLSNone)
+	www.RedirectToPrimary = true
+	// A domain created before the switch to the tunnel keeps its TLS mode in
+	// base: it is still served over plain HTTP, without redirection.
+	legacy := dom(app.ID, application.Production, "old.example.com", route.TLSHTTP01)
+	store.domains = []route.Domain{primary, www, legacy}
+	store.certs = []route.StoredCertificate{cert(legacy)}
+
+	if err := svc.SyncEnvironment(context.Background(), route.Target{ApplicationID: app.ID, Environment: application.Production}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range proxy.sites["dop-shop-production"].Routes {
+		if r.TLS || r.RedirectHTTPS || r.Certificate != "" {
+			t.Fatalf("route served over HTTPS behind the tunnel: %+v", r)
+		}
+		if r.Hostname == "www.example.com" && (r.RedirectTo != "shop.example.com" || !r.RedirectToTLS) {
+			t.Fatalf("redirect must target https: %+v", r)
+		}
+	}
+	if err := svc.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range proxy.synced[0].Routes {
+		if r.TLS || r.RedirectHTTPS || r.Certificate != "" {
+			t.Fatalf("reconciled route %+v", r)
+		}
+	}
+}
