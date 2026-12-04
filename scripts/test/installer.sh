@@ -10,7 +10,9 @@
 # console via Traefik (redirection HTTP → HTTPS, HTTPS), administrateur créé,
 # connexion, droits des fichiers de configuration ; ensuite le script est
 # relancé (mise à jour) : sauvegarde préalable, configuration et clé
-# conservées, session et données intactes.
+# conservées, session et données intactes. Enfin uninstall.sh : désinstallation
+# simple (données et application déployée conservées), réinstallation sur ces
+# données, puis désinstallation complète (--purge --remove-apps).
 set -euo pipefail
 
 [[ "${DEPLOYOPS_INSTALLER_TEST:-}" == 1 ]] ||
@@ -116,6 +118,72 @@ if bash "$ROOT/install.sh" --mode "$other" -y >"$WORK/other.log" 2>&1; then
   fail "changement de mode accepté"
 fi
 grep -q "existe déjà" "$WORK/other.log" || fail "message attendu : $(tail -3 "$WORK/other.log")"
+
+# Une application déployée simulée (projet Compose dop-*, avec un volume) :
+# laissée en place par la désinstallation simple, supprimée par --remove-apps.
+app_image="${DEPLOYOPS_IMAGE:-}"
+if [[ -z "$app_image" ]]; then
+  app_image="$(docker image ls deployops --format '{{.Repository}}:{{.Tag}}' | head -n 1)"
+fi
+cat >"$WORK/app.yaml" <<EOF
+services:
+  web:
+    image: $app_image
+    entrypoint: ["sleep", "3600"]
+    volumes: [data:/data]
+volumes:
+  data: {}
+EOF
+docker compose -p dop-installer-test -f "$WORK/app.yaml" up -d --quiet-pull >/dev/null 2>&1 || fail "application simulée"
+
+port_free() { command -v ss >/dev/null || return 0; ! ss -Hltn "sport = :$1" | grep -q .; }
+deployops_containers() { docker ps -a --format '{{.Names}}' | grep -E '^deployops' || true; }
+
+step "Désinstallation, données conservées"
+NO_COLOR=1 bash -s -- -y <"$ROOT/uninstall.sh" | tee "$WORK/uninstall.log"
+grep -q 'DeployOps est désinstallé' "$WORK/uninstall.log" || fail "récapitulatif de désinstallation absent"
+[[ -z "$(deployops_containers)" ]] || fail "conteneurs restants : $(deployops_containers)"
+{ port_free 80 && port_free 443; } || fail "ports 80/443 encore occupés"
+[[ -f "$CONFIG" ]] || fail "configuration supprimée sans --purge"
+diff <(grep -v '^DEPLOYOPS_IMAGE=' "$WORK/config.before") <(grep -v '^DEPLOYOPS_IMAGE=' "$CONFIG") ||
+  fail "configuration modifiée par la désinstallation"
+if [[ "$MODE" == native ]]; then
+  [[ ! -e /etc/systemd/system/deployops-api.service && ! -e /usr/local/bin/deployops-worker ]] || fail "unités ou Worker restants"
+  # Outils de sauvegarde conservés avec les données.
+  env DEPLOYOPS_MODE=native deployops-backup backup "$WORK/backup" >/dev/null 2>&1 || fail "sauvegarde impossible après désinstallation simple"
+fi
+[[ "$(docker inspect -f '{{.State.Running}}' dop-installer-test-web-1)" == true ]] || fail "application déployée arrêtée sans --remove-apps"
+
+step "Réinstallation sur les données conservées"
+NO_COLOR=1 bash -s -- "${args[@]}" <"$ROOT/install.sh" | tee "$WORK/reinstall.log"
+grep -q 'DeployOps est à jour' "$WORK/reinstall.log" || fail "réinstallation non reconnue comme mise à jour"
+wait_for "console après réinstallation" 120 console_ready
+web "https://$HOST/api/v1/notification-channels" | grep -q "\"id\":\"$id\".*\"has_secret\":true" ||
+  fail "données perdues après désinstallation puis réinstallation"
+
+step "Désinstallation complète (--purge --remove-apps)"
+backups_before="$(find /var/backups/deployops -name 'deployops-*.tar.gz' | wc -l)"
+NO_COLOR=1 bash -s -- --purge --remove-apps -y <"$ROOT/uninstall.sh" | tee "$WORK/purge.log"
+grep -q 'DeployOps est désinstallé' "$WORK/purge.log" || fail "récapitulatif de désinstallation complète absent"
+grep -qF "$key" "$WORK/purge.log" && fail "la clé de chiffrement apparaît dans la sortie"
+(($(find /var/backups/deployops -name 'deployops-*.tar.gz' | wc -l) > backups_before)) || fail "aucune sauvegarde finale"
+[[ -z "$(deployops_containers)" ]] || fail "conteneurs restants : $(deployops_containers)"
+[[ -z "$(docker ps -aq --filter label=com.docker.compose.project=dop-installer-test)" ]] || fail "application non supprimée"
+[[ -z "$(docker volume ls -q --filter label=com.docker.compose.project=dop-installer-test)" ]] || fail "volume de l'application restant"
+for path in /opt/deployops /etc/deployops /var/lib/deployops /usr/local/share/deployops /usr/local/bin/deployops-backup /usr/local/bin/deployops-api; do
+  [[ ! -e "$path" ]] || fail "$path restant"
+done
+if [[ "$MODE" == compose ]]; then
+  [[ -z "$(docker volume ls -q --filter label=com.docker.compose.project=deployops)" ]] || fail "volumes Compose restants"
+else
+  [[ -z "$(runuser -u postgres -- psql -qAtc "SELECT 1 FROM pg_database WHERE datname = 'deployops'")" ]] || fail "base restante"
+  ! getent passwd deployops >/dev/null || fail "utilisateur deployops restant"
+fi
+# L'image de développement fournie (DEPLOYOPS_IMAGE) n'est pas supprimée.
+if [[ -n "${DEPLOYOPS_IMAGE:-}" && "$DEPLOYOPS_IMAGE" == *:local ]]; then
+  docker image inspect "$DEPLOYOPS_IMAGE" >/dev/null 2>&1 || fail "$DEPLOYOPS_IMAGE supprimée"
+fi
+bash "$ROOT/uninstall.sh" -y | grep -q 'Aucune installation' || fail "relance après suppression complète"
 
 echo
 echo "Script d'installation ($MODE) : OK"

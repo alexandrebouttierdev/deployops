@@ -82,6 +82,10 @@ mise à jour (les migrations ne sont pas annulées automatiquement).
 
 ## Désinstallation
 
+`curl -fsSL https://alexandrebouttierdev.github.io/deployops/uninstall.sh | sudo bash` fait ce qui suit
+(`--purge` pour tout supprimer, voir
+[désinstallation](README.md#désinstallation)). À la main :
+
 ```sh
 cd /opt/deployops
 sudo ./backup.sh backup /root                 # dernière sauvegarde

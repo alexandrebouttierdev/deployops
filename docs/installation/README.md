@@ -52,9 +52,44 @@ curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo DE
 d'un tunnel se passe par `DEPLOYOPS_TUNNEL_TOKEN`, jamais en argument (visible
 par les autres utilisateurs dans la liste des processus).
 
-Le script est testé en CI dans les deux modes, sur une VM vierge : installation
-sans question, console via Traefik, connexion de l'administrateur créé, puis
-mise à jour (sauvegarde, configuration et données conservées).
+### Désinstallation
+
+```sh
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/uninstall.sh | sudo bash                                  # données conservées
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/uninstall.sh | sudo bash -s -- --purge                    # tout effacer
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/uninstall.sh | sudo bash -s -- --purge --remove-apps      # applications comprises
+```
+
+Le script reconnaît le mode de l'installation. **Sans option**, il retire les
+services de DeployOps (conteneurs, unités systemd, Worker, interface web) et
+**conserve la configuration, la clé de chiffrement, la base et le répertoire
+de données**, avec, en natif, les outils qui les sauvegardent
+(`deployops-api`, `deployops-backup`) :
+relancer `install.sh` réinstalle DeployOps sur ces données. En mode
+interactif, il demande s'il faut aussi supprimer les données.
+
+**`--purge`** fait d'abord une sauvegarde dans `/var/backups/deployops`
+(`--no-backup` pour s'en passer), puis supprime la base, la configuration, la
+clé, le répertoire de données, l'utilisateur `deployops` (natif) et les images
+construites par `install.sh`. La confirmation se fait en tapant `supprimer`.
+Sans copie de `DEPLOYOPS_ENCRYPTION_KEY` hors du serveur, cette sauvegarde ne
+peut plus restaurer les secrets.
+
+Les applications déployées (projets Compose `dop-*`) restent en place, sans
+Traefik pour les publier, sauf avec **`--remove-apps`** (avec `--purge`
+seulement), qui les supprime avec leurs volumes et leurs images. Docker, les
+paquets PostgreSQL et Redis (natif) et les sauvegardes ne sont jamais
+supprimés.
+
+### Tests
+
+Les deux scripts sont testés en CI dans les deux modes, sur une VM vierge :
+installation sans question, console via Traefik, connexion de
+l'administrateur créé, mise à jour (sauvegarde, configuration et données
+conservées), désinstallation simple (application déployée et données
+intactes), réinstallation sur ces données, puis désinstallation complète
+(sauvegarde finale, plus aucun conteneur, volume, fichier, base ni
+utilisateur).
 
 **À domicile (homelab), sans port ouvert sur la box** : DeployOps peut être
 exposé par Cloudflare Tunnel, qui assure aussi HTTPS. Voir

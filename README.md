@@ -105,6 +105,8 @@ curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo ba
 Le script pose les questions nécessaires (adresse de la console, IP publique,
 administrateur), construit l'image sur le serveur à partir du code source et
 démarre tout ([options et détails](docs/installation/README.md#installation-en-une-commande)).
+`uninstall.sh`, à la même adresse, le désinstalle en gardant les données, ou
+efface tout avec `--purge` ([désinstallation](docs/installation/README.md#désinstallation)).
 Pour une installation manuelle : [Docker Compose](docs/installation/docker-compose.md)
 ou [systemd natif](docs/installation/native.md), puis
 [sauvegardes](docs/installation/backup.md). La section suivante concerne le

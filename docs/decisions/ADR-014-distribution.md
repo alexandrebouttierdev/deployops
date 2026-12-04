@@ -175,12 +175,24 @@ pour qu'une installation tienne en une commande, comme celle de MonoOps.
   noms utilisateur sont autorisés par `/etc/sysctl.d/60-deployops-userns.conf`
   si la distribution les restreint (BuildKit rootless).
 
+`uninstall.sh`, servi de la même façon, retire DeployOps dans le mode détecté.
+Sans option, la configuration, la clé, la base et les données restent : le
+retrait est réversible, `install.sh` réinstalle sur elles (chemin de mise à
+jour). `--purge` supprime aussi les données, après une sauvegarde qui doit
+réussir (sauf `--no-backup`) et une confirmation tapée (`supprimer`). Les
+applications déployées ne sont supprimées qu'explicitement (`--remove-apps`,
+avec `--purge`). Les répertoires ne sont supprimés que si leur nom contient
+`deployops`. Docker, PostgreSQL, Redis et les sauvegardes restent.
+
 `make test-installer mode=compose|native` (CI : job « Livraison » pour Compose,
 avec l'image déjà construite ; job « Script d'installation (natif) », qui
 construit l'image depuis les sources) lance le script comme `curl | bash`,
 sans question, puis vérifie console, connexion de l'administrateur créé,
 droits des fichiers, absence de la clé et du mot de passe dans la sortie, et
-une mise à jour (sauvegarde, configuration et données intactes).
+une mise à jour (sauvegarde, configuration et données intactes), puis
+`uninstall.sh` : retrait simple, réinstallation sur les données conservées,
+et suppression complète vérifiée (aucun conteneur, volume, fichier, base ni
+utilisateur restant).
 
 ## Conséquences
 
