@@ -193,6 +193,7 @@ func run() error {
 		Webhooks:       wiring.Webhooks(pool, tasks, keys, logger),
 		WebhookLimiter: ratelimit.New(webhookBurst, webhookEvery),
 		PublicURL:      cfg.PublicURL,
+		Exposure:       cfg.Routing.Exposure,
 		TrustedProxies: cfg.API.TrustedProxies,
 		TrustedOrigins: origins,
 		Web:            web,

@@ -117,6 +117,32 @@ describe("Domains panel", () => {
     expect(callsTo(fetchMock, "POST", `/api/v1/applications/${appId}/environments/production/domains`)).toHaveLength(0);
   });
 
+  it("behind Cloudflare Tunnel, adds a domain without certificate nor DNS management", async () => {
+    const fetchMock = mockApi({
+      ...appRoutes([domain(primaryId, "shop.example.com", { tls: "none", redirect_https: false, certificate: null, is_primary: true })]),
+      "GET /api/v1/platform": () => jsonResponse(200, { exposure: "cloudflare-tunnel" }),
+      [`POST /api/v1/applications/${appId}/environments/production/domains`]: () =>
+        jsonResponse(201, domain(wwwId, "*.preview.example.com", { tls: "none", redirect_https: false, certificate: null })),
+    });
+    const { user } = renderRoute(`/applications/${appId}`);
+    const panel = await screen.findByRole("region", { name: "Domaines" });
+    expect(await within(panel).findByRole("link", { name: /shop\.example\.com/ })).toHaveAttribute("href", "https://shop.example.com");
+    expect(within(panel).getByText("HTTPS par Cloudflare")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /certificat/i })).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Ajouter un domaine" }));
+    expect(within(panel).queryByLabelText("Certificat")).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/enregistrements A\/AAAA/)).not.toBeInTheDocument();
+    expect(within(panel).getByText(/publiez ce nom dans le tunnel/)).toBeInTheDocument();
+    // A wildcard needs no DNS-01 challenge: Cloudflare holds the certificate.
+    await user.type(within(panel).getByLabelText("Nom de domaine"), "*.preview.example.com");
+    await user.click(within(panel).getByRole("button", { name: "Ajouter" }));
+
+    await waitFor(() => { expect(callsTo(fetchMock, "POST", `/api/v1/applications/${appId}/environments/production/domains`)).toHaveLength(1); });
+    const [init] = callsTo(fetchMock, "POST", `/api/v1/applications/${appId}/environments/production/domains`);
+    expect(JSON.parse(init?.body as string)).toMatchObject({ hostname: "*.preview.example.com", tls: "none", redirect_https: false, manage_dns: false });
+  });
+
   it("shows server conflicts and runs domain actions", async () => {
     const fetchMock = mockApi({
       ...appRoutes([domain(primaryId, "shop.example.com", { is_primary: true }), domain(wwwId, "www.example.com")]),

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -445,5 +446,43 @@ func TestCheckDNSAndEnqueueFailures(t *testing.T) {
 	}
 	if _, err := f.svc.RequestCertificate(ctx, f.dev, d.ID); kind(err) != apperror.KindUnavailable {
 		t.Fatalf("request with queue down: %v", err)
+	}
+}
+
+// Behind Cloudflare Tunnel (ADR-016), Cloudflare serves HTTPS: domains are
+// plain HTTP, wildcards included, and any certificate setting is refused.
+func TestExternalHTTPS(t *testing.T) {
+	f := setup(t)
+	f.svc.opts.ExternalHTTPS = true
+	f.svc.opts.ExpectedAddrs = nil
+	ctx := context.Background()
+
+	d := f.create(t, application.Production, Input{Hostname: "shop.example.com"})
+	if d.TLS != route.TLSNone || d.RedirectHTTPS || d.Certificate != nil || !d.IsPrimary || d.DNSStatus != route.DNSOK {
+		t.Fatalf("defaults %+v %+v", d.Domain, d.Certificate)
+	}
+	if len(f.queue.certs) != 0 || len(f.queue.records) != 0 {
+		t.Fatalf("no certificate nor record task expected: %+v", f.queue)
+	}
+	w := f.create(t, application.Production, Input{Hostname: "*.preview.example.com"})
+	if w.TLS != route.TLSNone || w.IsPrimary {
+		t.Fatalf("wildcard %+v", w.Domain)
+	}
+
+	yes := true
+	for name, in := range map[string]Input{
+		"tls":            {Hostname: "a.example.com", TLS: route.TLSHTTP01},
+		"redirect_https": {Hostname: "b.example.com", RedirectHTTPS: &yes},
+		"manage_dns":     {Hostname: "c.example.com", DNSProviderID: f.provider, ManageDNS: true},
+	} {
+		_, err := f.svc.Create(ctx, f.dev, f.app.ID, "production", in)
+		var e *apperror.Error
+		if !errors.As(err, &e) || e.Kind != apperror.KindValidation || len(e.Details) != 1 || e.Details[0].Field != name ||
+			!strings.Contains(e.Details[0].Message, "Cloudflare") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := f.svc.Update(ctx, f.dev, d.ID, Input{TLS: route.TLSDNS01, DNSProviderID: f.provider}); kind(err) != apperror.KindValidation {
+		t.Fatalf("update to TLS: %v", err)
 	}
 }

@@ -107,6 +107,9 @@ sed -i 's|      tlsChallenge: {}|      tlsChallenge: {}\n      caServer: https:/
 step "4. Services"
 install -m 0644 "$ROOT"/deploy/systemd/*.service /etc/systemd/system/
 systemctl daemon-reload
+# Unité du mode Cloudflare Tunnel (ADR-016) : installée, non activée ici.
+systemd-analyze verify /etc/systemd/system/deployops-cloudflared.service ||
+  fail "deployops-cloudflared.service invalide"
 systemctl enable --now "${UNITS[@]}"
 wait_for "API prête sur 172.31.250.1:8080" 120 curl -sf --noproxy '*' http://172.31.250.1:8080/ready
 wait_for "Worker actif" 60 systemctl is-active --quiet deployops-worker

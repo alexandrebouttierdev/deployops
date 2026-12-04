@@ -1,0 +1,43 @@
+# Généré par DeployOps : ne pas modifier, la réconciliation remplace ce fichier.
+{
+  "http": {
+    "routers": {
+      "deployops-acme-http01": {
+        "entryPoints": [
+          "web"
+        ],
+        "rule": "PathPrefix(`/.well-known/acme-challenge/`)",
+        "priority": 10000,
+        "service": "deployops-api"
+      },
+      "deployops-console-http": {
+        "entryPoints": [
+          "web"
+        ],
+        "rule": "Host(`deploy.example.com`)",
+        "priority": 100,
+        "service": "deployops-api"
+      },
+      "deployops-traefik-api": {
+        "entryPoints": [
+          "traefik"
+        ],
+        "rule": "PathPrefix(`/api`)",
+        "priority": 100,
+        "service": "api@internal"
+      }
+    },
+    "services": {
+      "deployops-api": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://deployops-api:8080"
+            }
+          ],
+          "passHostHeader": false
+        }
+      }
+    }
+  }
+}

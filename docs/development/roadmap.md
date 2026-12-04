@@ -107,4 +107,5 @@ la machine à états du pipeline (phase 3).
 | [x] Installation Docker Compose documentée et testée | `make test-install` (CI, mise à jour comprise) ; VM vierge avec vrai domaine : à faire avant la release |
 | [x] Installation native systemd documentée et testée | `make test-native` (job CI sur VM Ubuntu jetable : guide déroulé sous systemd, durcissement du Worker, sauvegarde, restauration, mise à jour, redémarrage de Docker) ; redémarrage complet d'un vrai serveur : validation sur VM |
 | [x] Sauvegarde/restauration (base + clé de chiffrement) testée | Restauration testée (Compose en CI, natif à la main) ; [backup.md](../installation/backup.md) |
+| [x] Exposition par Cloudflare Tunnel (homelab sans port ouvert) | Tests (domaines, routage, rendu Traefik, configuration, API, interface) ; `make test-install` bascule en mode tunnel avec un `cloudflared` simulé ; [ADR-016](../decisions/ADR-016-cloudflare-tunnel.md), [guide homelab](../installation/homelab-cloudflare-tunnel.md) |
 | [ ] Première release stable | Critères §25 cochés : [état des preuves](acceptance-v1.md), validation sur VM restante |

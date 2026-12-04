@@ -4,7 +4,9 @@
 #   setup.sh → docker compose up → console via Traefik (HTTPS, redirection,
 #   en-têtes) → create-admin → connexion → secret chiffré → sauvegarde →
 #   perte simulée → restauration → vérification → mauvaise clé refusée →
-#   mise à jour selon la procédure documentée (nouvelle étiquette d'image).
+#   mise à jour selon la procédure documentée (nouvelle étiquette d'image) →
+#   passage en mode Cloudflare Tunnel (ADR-016), cloudflared simulé par un
+#   client HTTP à son adresse sur le réseau edge.
 # Ports 18080/18443/18081 sur 127.0.0.1 ; tout est supprimé à la fin.
 # Requiert root (ou sudo) pour le répertoire de données (UID 10001).
 set -euo pipefail
@@ -15,6 +17,7 @@ IMAGE="${DEPLOYOPS_IMAGE:-deployops:local}"
 # développement (exportées par le Makefile) fausseraient l'installation.
 while read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(DEPLOYOPS_|POSTGRES_|DOCKER_GID$|BUILDKIT_|EDGE_|HTTPS?_PORT$|API_PORT$)')
 HOST=deployops.test
+CURL_IMAGE=curlimages/curl:8.23.0
 # Une « nouvelle version » : la même image sous une autre étiquette suffit à
 # recréer les conteneurs et à rejouer les migrations.
 NEXT_IMAGE="deployops:update-test-$$"
@@ -136,6 +139,27 @@ done
 [[ "$(web -o /dev/null -w '%{http_code}' "https://$HOST:18443/api/v1/auth/me")" == 200 ]] || fail "session perdue après la mise à jour"
 web "https://$HOST:18443/api/v1/notification-channels" | grep -q "\"id\":\"$id\".*\"has_secret\":true" ||
   fail "données perdues après la mise à jour"
+
+step "Mode Cloudflare Tunnel (docs/installation/homelab-cloudflare-tunnel.md)"
+sed -i "s|^DEPLOYOPS_EXPOSURE=.*|DEPLOYOPS_EXPOSURE=cloudflare-tunnel|" "$INSTALL/.env"
+(cd "$INSTALL" && docker compose up -d --wait)
+# cloudflared simulé : son adresse fixe, son service cible et les en-têtes
+# qu'ajoute Cloudflare (visiteur 198.51.100.23, HTTPS côté Cloudflare).
+tunnel() {
+  docker run --rm --network deployops_edge --ip 172.31.250.20 "$CURL_IMAGE" -s \
+    -H "Host: $HOST" -H "Origin: https://$HOST" -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-For: 198.51.100.23' "$@"
+}
+[[ "$(tunnel -o /dev/null -w '%{http_code}' "http://deployops-traefik/applications")" == 200 ]] ||
+  fail "console derrière le tunnel : HTTP servi sans redirection attendu"
+[[ "$(tunnel -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"correct horse battery staple"}' "http://deployops-traefik/api/v1/auth/login")" == 200 ]] ||
+  fail "connexion derrière le tunnel"
+(cd "$INSTALL" && docker compose logs api) | grep -q '"client_ip":"198.51.100.23"' ||
+  fail "adresse du visiteur perdue entre cloudflared, Traefik et l'API"
+# Hors du tunnel, X-Forwarded-For reste ignoré.
+web -o /dev/null -H 'X-Forwarded-For: 203.0.113.99' "http://$HOST:18080/api/v1/auth/me"
+(cd "$INSTALL" && docker compose logs api) | grep -q '"client_ip":"203.0.113.99"' &&
+  fail "X-Forwarded-For accepté d'un client autre que cloudflared"
 
 echo
 echo "Installation Docker Compose : OK"

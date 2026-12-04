@@ -147,19 +147,42 @@ func ValidatePort(p int) error {
 
 // Validate checks the combination of settings of d (its hostname being
 // already normalized).
-func (d Domain) Validate() error {
+func (d Domain) Validate() error { return d.validate(false) }
+
+// ValidateExternalHTTPS checks d when HTTPS is terminated before Traefik,
+// by Cloudflare Tunnel (ADR-016): DeployOps then serves plain HTTP, needs
+// no certificate and must not create records pointing at the server.
+func (d Domain) ValidateExternalHTTPS() error { return d.validate(true) }
+
+// Messages of the external HTTPS mode (ADR-016).
+const (
+	msgExternalTLS = "Derrière Cloudflare Tunnel, HTTPS est assuré par Cloudflare : créez le domaine sans certificat (tls : none)."
+	msgExternalDNS = "Derrière Cloudflare Tunnel, le nom est publié par le tunnel : DeployOps ne gère pas ses enregistrements DNS."
+)
+
+func (d Domain) validate(externalHTTPS bool) error {
 	if err := ValidatePort(d.TargetPort); err != nil {
 		return err
 	}
 	if !d.TLS.Valid() {
 		return invalid("tls", "Valeurs possibles : none, http01, dns01.")
 	}
-	if IsWildcard(d.Hostname) {
-		if d.TLS != TLSDNS01 {
-			return invalid("tls", "Un domaine wildcard exige un certificat par DNS-01.")
+	if externalHTTPS {
+		switch {
+		case d.TLS != TLSNone:
+			return invalid("tls", msgExternalTLS)
+		case d.RedirectHTTPS:
+			return invalid("redirect_https", msgExternalTLS)
+		case d.ManageDNS:
+			return invalid("manage_dns", msgExternalDNS)
 		}
+	}
+	if IsWildcard(d.Hostname) {
 		if d.IsPrimary {
 			return invalid("is_primary", "Un domaine wildcard ne peut pas être principal.")
+		}
+		if d.TLS != TLSDNS01 && !externalHTTPS {
+			return invalid("tls", "Un domaine wildcard exige un certificat par DNS-01.")
 		}
 	}
 	if d.RedirectHTTPS && d.TLS == TLSNone {

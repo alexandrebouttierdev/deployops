@@ -10,15 +10,22 @@ DeployOps s'installe sur un serveur Linux unique, de deux façons
 
 Dans les deux cas : [sauvegarde et restauration](backup.md).
 
+**À domicile (homelab), sans port ouvert sur la box** : DeployOps peut être
+exposé par Cloudflare Tunnel, qui assure aussi HTTPS. Voir
+[homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md)
+([ADR-016](../decisions/ADR-016-cloudflare-tunnel.md)).
+
 ## Prérequis communs
 
 - Linux x86_64 ou arm64, 2 vCPU et 4 Go de RAM au minimum (8 Go conseillés :
   le démon de build est limité à 4 Go par défaut).
 - Docker Engine 25 ou plus récent, avec le plugin Compose v2.
 - Ports 80 et 443 ouverts vers Internet ; rien d'autre n'a besoin d'être
-  exposé (l'API écoute en local, la console passe par Traefik).
+  exposé (l'API écoute en local, la console passe par Traefik). En mode
+  Cloudflare Tunnel, aucun port entrant.
 - Un nom de domaine pour la console (ex. `deploy.example.com`) dont les
-  enregistrements A/AAAA pointent vers le serveur.
+  enregistrements A/AAAA pointent vers le serveur (en mode tunnel : publié
+  dans le tunnel).
 - **Espaces de noms utilisateur non privilégiés** pour BuildKit rootless
   (ADR-008). Sur Ubuntu 23.10 et suivantes :
 

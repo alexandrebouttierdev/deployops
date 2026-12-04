@@ -177,6 +177,28 @@ paths:
                 $ref: "#/components/schemas/CurrentUser"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/platform:
+    get:
+      tags: [auth]
+      operationId: getPlatform
+      summary: Mode d'exposition de l'installation
+      description: |
+        Indique comment DeployOps reçoit le trafic public (ADR-016) :
+        `direct` (Traefik sur les ports 80 et 443, certificats Let's Encrypt)
+        ou `cloudflare-tunnel` (Cloudflare termine HTTPS ; les domaines se
+        créent sans certificat ni gestion DNS).
+      responses:
+        "200":
+          description: Mode d'exposition
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Platform"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/v1/auth/password:
     put:
       tags: [auth]
@@ -2274,6 +2296,14 @@ components:
         expires_at:
           type: string
           format: date-time
+    Platform:
+      type: object
+      additionalProperties: false
+      required: [exposure]
+      properties:
+        exposure:
+          type: string
+          enum: [direct, cloudflare-tunnel]
     CurrentUser:
       type: object
       required: [user, permissions, session]

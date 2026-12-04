@@ -104,6 +104,26 @@ services:
       timeout: 3s
       retries: 6
 
+  # Cloudflare Tunnel (ADR-016), démarré avec le profil « tunnel »
+  # (COMPOSE_PROFILES=tunnel dans .env) : connexion sortante vers Cloudflare,
+  # qui relaie le trafic public vers Traefik en HTTP, sans port ouvert sur la
+  # box. Adresse fixe : seul client dont Traefik garde les X-Forwarded-*.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      edge:
+        ipv4_address: ${EDGE_CLOUDFLARED_IP:-172.31.250.20}
+    depends_on:
+      traefik: {condition: service_started}
+
   # Migrations du schéma, exécutées avant l'API et le Worker.
   migrate:
     <<: *deployops
@@ -122,7 +142,8 @@ services:
     environment:
       <<: *deployops-env
       DEPLOYOPS_API_ADDR: 0.0.0.0:8080
-      DEPLOYOPS_API_TRUSTED_PROXIES: ${EDGE_TRAEFIK_IP:-172.31.250.10}
+      # Traefik et, en mode Cloudflare Tunnel, cloudflared (ADR-016).
+      DEPLOYOPS_API_TRUSTED_PROXIES: ${EDGE_TRAEFIK_IP:-172.31.250.10},${EDGE_CLOUDFLARED_IP:-172.31.250.20}
     volumes:
       # Rapports de sécurité et SBOM produits par le Worker (lecture seule).
       - ${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}:${DEPLOYOPS_DATA_DIR:-/var/lib/deployops}:ro
@@ -171,12 +192,14 @@ networks:
   # PostgreSQL et Redis : aucun accès à Internet.
   internal:
     internal: true
-  # Traefik, l'API et le Worker. Sous-réseau fixe : l'adresse de Traefik est
-  # le seul proxy de confiance de l'API.
+  # Traefik, l'API, le Worker et cloudflared. Sous-réseau fixe : les adresses
+  # de Traefik et de cloudflared sont les seuls proxys de confiance.
   edge:
     ipam:
       config:
         - subnet: ${EDGE_SUBNET:-172.31.250.0/24}
+          # Adresses dynamiques (API, Worker) hors des adresses fixes.
+          ip_range: ${EDGE_IP_RANGE:-172.31.250.128/25}
   build:
 
 volumes:

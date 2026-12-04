@@ -4,7 +4,8 @@ L'API et le Worker tournent en services systemd ; PostgreSQL et Redis
 viennent de la distribution ; Traefik et BuildKit restent des conteneurs
 Docker pilotés par systemd ([ADR-014](../decisions/ADR-014-distribution.md)).
 Exemple pour Debian 13 ou Ubuntu 24.04 ; les prérequis sont dans
-[README.md](README.md).
+[README.md](README.md). Derrière Cloudflare Tunnel (homelab), voir aussi
+[homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md#installation-native).
 
 ## 1. Dépendances
 

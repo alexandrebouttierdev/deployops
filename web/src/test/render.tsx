@@ -76,6 +76,7 @@ type Handler = (init: RequestInit) => Response | Promise<Response>;
 export function mockApi(overrides: Record<string, Handler> = {}) {
   const handlers: Record<string, Handler> = {
     "GET /api/v1/auth/me": () => jsonResponse(200, adminUser),
+    "GET /api/v1/platform": () => jsonResponse(200, { exposure: "direct" }),
     "GET /ready": () => jsonResponse(200, readyBody),
     "GET /api/v1/applications": () => jsonResponse(200, { items: [], page: 1, per_page: 20, total: 0 }),
     "GET /api/v1/git-connections": () => jsonResponse(200, { items: [] }),
