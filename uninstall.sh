@@ -191,11 +191,12 @@ native_uninstall() {
     docker rm -f deployops-traefik deployops-buildkitd deployops-cloudflared >/dev/null 2>&1 || true
     docker network rm deployops-edge >/dev/null 2>&1 || true
   fi
-  for path in /usr/local/bin/deployops-api /usr/local/bin/deployops-worker; do
-    rm -f -- "$path"
-  done
+  rm -f -- /usr/local/bin/deployops-worker
   remove_tree "$SHARE_DIR"
-  log "Binaires et interface web supprimés."
+  # deployops-api et deployops-backup restent tant que les données restent :
+  # la sauvegarde et la restauration en ont besoin (vérification de la clé),
+  # comme la réinstallation, qui sauvegarde d'abord.
+  log "Worker et interface web supprimés ; deployops-api et deployops-backup conservés pour les sauvegardes."
 
   if $purge; then
     step "Données"
@@ -208,7 +209,7 @@ native_uninstall() {
     fi
     remove_tree "$data_dir"
     remove_tree "$ETC_DIR"
-    rm -f -- /usr/local/bin/deployops-backup
+    rm -f -- /usr/local/bin/deployops-api /usr/local/bin/deployops-backup
     # userdel signale l'absence de boîte aux lettres : sans intérêt ici.
     if getent passwd deployops >/dev/null; then userdel deployops 2>/dev/null || warn "utilisateur deployops non supprimé"; fi
     if getent group deployops >/dev/null; then groupdel deployops 2>/dev/null || warn "groupe deployops non supprimé"; fi
@@ -252,7 +253,8 @@ summary() {
     if [[ "$mode" == compose ]]; then
       log "Conservés : $COMPOSE_DIR/.env (configuration et clé), volumes de la base et de Redis, $data_dir."
     else
-      log "Conservés : $ETC_DIR (configuration et clé), base PostgreSQL « deployops », $data_dir."
+      log "Conservés : $ETC_DIR (configuration et clé), base PostgreSQL « deployops », $data_dir,"
+      log "et les outils de sauvegarde (deployops-api, deployops-backup)."
     fi
     log "Réinstaller avec ces données : relancez la commande d'installation."
     log "Tout supprimer : relancez ce script avec --purge."

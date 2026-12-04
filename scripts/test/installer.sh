@@ -148,7 +148,9 @@ grep -q 'DeployOps est désinstallé' "$WORK/uninstall.log" || fail "récapitula
 diff <(grep -v '^DEPLOYOPS_IMAGE=' "$WORK/config.before") <(grep -v '^DEPLOYOPS_IMAGE=' "$CONFIG") ||
   fail "configuration modifiée par la désinstallation"
 if [[ "$MODE" == native ]]; then
-  [[ ! -e /etc/systemd/system/deployops-api.service && ! -e /usr/local/bin/deployops-api ]] || fail "unités ou binaires restants"
+  [[ ! -e /etc/systemd/system/deployops-api.service && ! -e /usr/local/bin/deployops-worker ]] || fail "unités ou Worker restants"
+  # Outils de sauvegarde conservés avec les données.
+  env DEPLOYOPS_MODE=native deployops-backup backup "$WORK/backup" >/dev/null 2>&1 || fail "sauvegarde impossible après désinstallation simple"
 fi
 [[ "$(docker inspect -f '{{.State.Running}}' dop-installer-test-web-1)" == true ]] || fail "application déployée arrêtée sans --remove-apps"
 
@@ -168,7 +170,7 @@ grep -qF "$key" "$WORK/purge.log" && fail "la clé de chiffrement apparaît dans
 [[ -z "$(deployops_containers)" ]] || fail "conteneurs restants : $(deployops_containers)"
 [[ -z "$(docker ps -aq --filter label=com.docker.compose.project=dop-installer-test)" ]] || fail "application non supprimée"
 [[ -z "$(docker volume ls -q --filter label=com.docker.compose.project=dop-installer-test)" ]] || fail "volume de l'application restant"
-for path in /opt/deployops /etc/deployops /var/lib/deployops /usr/local/share/deployops /usr/local/bin/deployops-backup; do
+for path in /opt/deployops /etc/deployops /var/lib/deployops /usr/local/share/deployops /usr/local/bin/deployops-backup /usr/local/bin/deployops-api; do
   [[ ! -e "$path" ]] || fail "$path restant"
 done
 if [[ "$MODE" == compose ]]; then

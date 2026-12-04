@@ -61,8 +61,10 @@ curl -fsSL https://alexandrebouttierdev.github.io/deployops/uninstall.sh | sudo 
 ```
 
 Le script reconnaît le mode de l'installation. **Sans option**, il retire les
-services de DeployOps (conteneurs, unités systemd, binaires) et **conserve la
-configuration, la clé de chiffrement, la base et le répertoire de données** :
+services de DeployOps (conteneurs, unités systemd, Worker, interface web) et
+**conserve la configuration, la clé de chiffrement, la base et le répertoire
+de données**, avec, en natif, les outils qui les sauvegardent
+(`deployops-api`, `deployops-backup`) :
 relancer `install.sh` réinstalle DeployOps sur ces données. En mode
 interactif, il demande s'il faut aussi supprimer les données.
 
