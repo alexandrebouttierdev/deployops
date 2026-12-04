@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/React-19-0B6E69?logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/PostgreSQL-18-0B6E69?logo=postgresql&logoColor=white" alt="PostgreSQL 18">
   <img src="https://img.shields.io/badge/Redis-8-0B6E69?logo=redis&logoColor=white" alt="Redis 8">
-  <img src="https://img.shields.io/badge/statut-phase%203%20%E2%80%94%20build%20et%20d%C3%A9ploiement-9A6614" alt="Statut : phase 3, build et déploiement">
+  <img src="https://img.shields.io/badge/statut-V1%20en%20validation-9A6614" alt="Statut : V1 en validation avant la première release">
 </p>
 
 <p align="center">
@@ -30,25 +30,27 @@ l'application sous vos domaines, en HTTPS avec Let's Encrypt.
 Pensé pour un seul serveur, sans Kubernetes : vous gardez la main sur
 l'infrastructure, les secrets et les données.
 
+<p align="center">
+  <img src="site/screens/console.webp" alt="Console DeployOps : historique des déploiements d'une application, en staging et en production" width="100%">
+  <br><sub>Capture de l'interface réelle, avec des données d'exemple</sub>
+</p>
+
 > [!NOTE]
-> Le projet est en cours de construction. Le **socle technique** (API, Worker,
-> base de données, file de tâches, interface, CI), l'**authentification**
-> (sessions, rôles, CSRF, limitation de débit) et la **gestion des
-> applications** (connexions GitHub/GitLab, environnements, variables et
-> secrets chiffrés, webhooks) et le **pipeline** (build BuildKit isolé,
-> déploiement Compose, vérification de santé, logs, redéploiement) sont en
-> place. Traefik et les domaines arrivent avec la phase 4, selon la
-> [roadmap](docs/development/roadmap.md).
+> Toutes les fonctions de la V1 sont en place et testées en CI : pipeline
+> complet, Security Gate, domaines et certificats, notifications, audit,
+> utilisateurs, installation Docker Compose et systemd, Cloudflare Tunnel.
+> Avant la première release, il reste à valider l'installation sur un vrai
+> serveur ([état des preuves](docs/development/acceptance-v1.md)).
 
-## Ce que fera DeployOps
+## Fonctionnalités
 
-| Domaine | Fonctions prévues pour la V1 | Phase |
+| Domaine | Fonctions de la V1 | Phase |
 |---|---|:---:|
 | **Accès** | Connexion par session sécurisée, comptes invités par lien à usage unique, rôles Administrator / Developer / Viewer | 1, 6 |
 | **Sources** | Connexion GitHub et GitLab, dépôts, branches, webhooks signés | 2 |
 | **Applications** | Configuration, variables d'environnement et secrets chiffrés au repos | 2 |
 | **Build et déploiement** | Images Docker BuildKit isolées, digest OCI, Docker Compose, health checks, retour à une version précédente | 3 |
-| **Réseau** | Domaines multiples, Traefik (File Provider), DNS Cloudflare, Let's Encrypt HTTP-01 et DNS-01, wildcard | 4 |
+| **Réseau** | Domaines multiples, Traefik (File Provider), DNS Cloudflare, Let's Encrypt HTTP-01 et DNS-01, wildcard ; homelab sans port ouvert par Cloudflare Tunnel | 4, 6 |
 | **DevSecOps** | Semgrep, Gitleaks, Trivy, Grype, Syft (SBOM), Hadolint, Security Gate configurable | 5 |
 | **Exploitation** | Notifications (Gotify, Telegram, email, webhooks), journal d'audit, installation Compose et systemd | 6 |
 
@@ -149,15 +151,17 @@ Ouvrez ensuite http://127.0.0.1:5173 et connectez-vous avec le compte créé.
 cmd/                 Points d'entrée : api, worker
 internal/
   config/            Configuration centralisée et validée
-  domain/            Règles métier : utilisateurs, sessions, autorisations (stdlib + uuid)
+  domain/            Règles métier : applications, déploiements, sécurité, domaines… (stdlib + uuid)
   usecase/           Cas d'usage
   delivery/          HTTP (Gin), tâches Asynq et sondes de santé
   repository/        PostgreSQL (pgx, code sqlc)
-  infrastructure/    Redis, Asynq, Argon2id, limitation de débit — puis Docker, Traefik, Git…
+  infrastructure/    Docker, BuildKit, Traefik, ACME, Cloudflare, Git, scanners, notifications…
 migrations/          Migrations SQL versionnées (goose)
 queries/             Requêtes SQL sources de sqlc
 api/openapi.yaml     Contrat HTTP
 web/                 Console React
+deploy/              Docker Compose, unités systemd, sauvegarde
+site/                Site de présentation (GitHub Pages)
 docs/                Architecture, ADR, roadmap, spécification
 ```
 
