@@ -22,6 +22,7 @@ type Store interface {
 	Create(ctx context.Context, d deployment.Deployment) (deployment.Deployment, error)
 	Get(ctx context.Context, id uuid.UUID) (deployment.Deployment, error)
 	List(ctx context.Context, f deployment.Filter) (deployment.List, error)
+	ListRecent(ctx context.Context, f deployment.Filter) (deployment.RecentList, error)
 	Transition(ctx context.Context, id uuid.UUID, from, to deployment.Status, errorSummary string, at time.Time) error
 	SetImage(ctx context.Context, id uuid.UUID, ref, digest string, at time.Time) error
 	SetCommitMessage(ctx context.Context, id uuid.UUID, msg string, at time.Time) error

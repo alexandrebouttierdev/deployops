@@ -24,6 +24,7 @@ type DeploymentService interface {
 	Cancel(ctx context.Context, p authz.Principal, id uuid.UUID) (deployment.Deployment, error)
 	Get(ctx context.Context, p authz.Principal, id uuid.UUID) (deployment.Deployment, error)
 	List(ctx context.Context, p authz.Principal, f deployment.Filter) (deployment.List, error)
+	Recent(ctx context.Context, p authz.Principal, f deployment.Filter) (deployment.RecentList, error)
 	Logs(ctx context.Context, p authz.Principal, id uuid.UUID, after int64, limit int) ([]deployment.LogLine, error)
 }
 
@@ -127,6 +128,33 @@ func (h *deploymentHandlers) list(c *gin.Context) {
 	items := make([]deploymentResponse, 0, len(res.Items))
 	for _, d := range res.Items {
 		items = append(items, toDeploymentResponse(d))
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "page": f.Page, "per_page": f.PerPage, "total": res.Total})
+}
+
+// recentResponse is a deployment of the instance history, with its
+// application.
+type recentResponse struct {
+	deploymentResponse
+	ApplicationName string `json:"application_name"`
+	ApplicationSlug string `json:"application_slug"`
+}
+
+// recent lists the deployments of every application, most recent first.
+func (h *deploymentHandlers) recent(c *gin.Context) {
+	page, ok := pageParams(c, h.logger)
+	if !ok {
+		return
+	}
+	f := deployment.Filter{Environment: application.Environment(c.Query("environment")), Page: page.Page, PerPage: page.PerPage}.Normalize()
+	res, err := h.svc.Recent(c.Request.Context(), principal(c), f)
+	if err != nil {
+		writeError(c, h.logger, err)
+		return
+	}
+	items := make([]recentResponse, 0, len(res.Items))
+	for _, d := range res.Items {
+		items = append(items, recentResponse{deploymentResponse: toDeploymentResponse(d.Deployment), ApplicationName: d.ApplicationName, ApplicationSlug: d.ApplicationSlug})
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "page": f.Page, "per_page": f.PerPage, "total": res.Total})
 }

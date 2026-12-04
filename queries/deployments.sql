@@ -35,6 +35,19 @@ SELECT count(*) FROM deployments
 WHERE application_id = sqlc.arg(application_id)
   AND (sqlc.arg(environment)::text = '' OR environment = sqlc.arg(environment)::text);
 
+-- name: ListRecentDeployments :many
+-- Historique de toute l'instance, toutes applications (tableau de bord).
+SELECT sqlc.embed(d), a.name AS application_name, a.slug AS application_slug
+FROM deployments d
+JOIN applications a ON a.id = d.application_id
+WHERE sqlc.arg(environment)::text = '' OR d.environment = sqlc.arg(environment)::text
+ORDER BY d.queued_at DESC, d.id
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: CountRecentDeployments :one
+SELECT count(*) FROM deployments
+WHERE sqlc.arg(environment)::text = '' OR environment = sqlc.arg(environment)::text;
+
 -- name: TransitionDeployment :execrows
 -- Transition conditionnelle : n'agit que si l'état courant est from_status.
 UPDATE deployments

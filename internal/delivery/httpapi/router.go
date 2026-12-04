@@ -175,6 +175,7 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		d := &deploymentHandlers{svc: deps.Deployments, logger: deps.Logger}
 		authed.GET("/applications/:id/deployments", d.list)
 		authed.POST("/applications/:id/environments/:environment/deployments", d.deploy)
+		authed.GET("/deployments", d.recent)
 		authed.GET("/deployments/:id", d.get)
 		authed.GET("/deployments/:id/logs", d.logs)
 		authed.POST("/deployments/:id/cancel", d.cancel)

@@ -141,6 +141,14 @@ func TestDeploymentHistoryAndReconciliationQueries(t *testing.T) {
 	if all.Total != 4 {
 		t.Fatalf("all environments = %d", all.Total)
 	}
+	recent, err := repo.ListRecent(ctx, deployment.Filter{Environment: application.Production, Page: 1, PerPage: 2})
+	if err != nil || recent.Total != 3 || len(recent.Items) != 2 || recent.Items[0].ID != ids[2] ||
+		recent.Items[0].ApplicationName != app.Name || recent.Items[0].ApplicationSlug != app.Slug || len(recent.Items[0].Steps) != 6 {
+		t.Fatalf("recent = %+v, %v", recent, err)
+	}
+	if everything, _ := repo.ListRecent(ctx, deployment.Filter{Page: 1, PerPage: 10}); everything.Total != 4 || len(everything.Items) != 4 {
+		t.Fatalf("recent, all environments = %+v", everything)
+	}
 
 	queued, err := repo.ListQueuedBefore(ctx, time.Now().Add(time.Hour))
 	if err != nil || len(queued) != 4 {

@@ -57,6 +57,12 @@ const deploymentSchema = z.object({
 });
 export type Deployment = z.infer<typeof deploymentSchema>;
 
+const recentDeploymentSchema = deploymentSchema.extend({
+  application_name: z.string(),
+  application_slug: z.string(),
+});
+export type RecentDeployment = z.infer<typeof recentDeploymentSchema>;
+
 const deploymentDetailSchema = deploymentSchema.extend({
   config: z.object({
     slug: z.string(),
@@ -109,6 +115,7 @@ export const TRIGGER_LABELS: Record<Deployment["trigger"], string> = {
 export const deploymentKeys = {
   all: ["deployments"] as const,
   list: (appId: string, env: string, page: number) => [...deploymentKeys.all, "list", appId, env, page] as const,
+  recent: (perPage: number) => [...deploymentKeys.all, "list", "recent", perPage] as const,
   detail: (id: string) => [...deploymentKeys.all, id] as const,
 };
 
@@ -127,6 +134,19 @@ export function useDeployments(appId: string, env: EnvironmentName | "", page: n
         await request(apiUrl(`/applications/${appId}/deployments?${q.toString()}`), { signal }),
       );
     },
+    refetchInterval: (query) => (query.state.data?.items.some((d) => !isTerminal(d.status)) ? POLL_MS : false),
+  });
+}
+
+/** The latest deployments of the whole instance, across applications. */
+export function useRecentDeployments(perPage: number) {
+  return useQuery({
+    queryKey: deploymentKeys.recent(perPage),
+    queryFn: async ({ signal }) =>
+      parseResponse(
+        z.object({ items: z.array(recentDeploymentSchema), page: z.number(), per_page: z.number(), total: z.number() }),
+        await request(apiUrl(`/deployments?per_page=${String(perPage)}`), { signal }),
+      ),
     refetchInterval: (query) => (query.state.data?.items.some((d) => !isTerminal(d.status)) ? POLL_MS : false),
   });
 }

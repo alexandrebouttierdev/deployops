@@ -397,6 +397,25 @@ func TestDeployValidation(t *testing.T) {
 	}
 }
 
+func TestRecentAcrossApplications(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	d := f.manual(t)
+	res, err := f.svc.Recent(ctx, viewer, deployment.Filter{Environment: "production"})
+	if err != nil || res.Total != 1 || res.Items[0].ID != d.ID {
+		t.Fatalf("viewer reads the instance history = %+v, %v", res, err)
+	}
+	if res, _ := f.svc.Recent(ctx, viewer, deployment.Filter{Environment: "staging"}); res.Total != 0 {
+		t.Fatalf("environment filter = %+v", res)
+	}
+	if _, err := f.svc.Recent(ctx, viewer, deployment.Filter{Environment: "qa"}); kind(err) != apperror.KindValidation {
+		t.Fatalf("unknown environment = %v", err)
+	}
+	if _, err := f.svc.Recent(ctx, authz.Principal{}, deployment.Filter{}); err == nil {
+		t.Fatal("an anonymous principal must be refused")
+	}
+}
+
 func TestReconcile(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

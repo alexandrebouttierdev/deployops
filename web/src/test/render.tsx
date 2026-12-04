@@ -80,6 +80,7 @@ export function mockApi(overrides: Record<string, Handler> = {}) {
     "GET /ready": () => jsonResponse(200, readyBody),
     "GET /api/v1/applications": () => jsonResponse(200, { items: [], page: 1, per_page: 20, total: 0 }),
     "GET /api/v1/git-connections": () => jsonResponse(200, { items: [] }),
+    "GET /api/v1/deployments": () => jsonResponse(200, { items: [], page: 1, per_page: 8, total: 0 }),
     ...overrides,
   };
   const fetchMock = vi.fn((url: string, init: RequestInit = {}) => {
