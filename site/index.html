@@ -20,6 +20,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#0c171b" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.bunny.net" />
     <link
       rel="stylesheet"
@@ -570,12 +571,10 @@
         font-size: 15px;
       }
 
-      .chips li::before {
-        content: "";
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--brand, var(--accent));
+      .chips img {
+        display: block;
+        height: 18px;
+        width: auto;
       }
 
       /* Pipeline détaillé */
@@ -803,11 +802,50 @@
       }
 
       .tags span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
         padding: 3px 9px;
         border: 1px solid var(--line);
         border-radius: 6px;
         color: var(--text-3);
         font: 12.5px/1.5 var(--mono);
+      }
+
+      .tags img,
+      .tech img,
+      .term-tab img,
+      .hero-meta img {
+        display: inline-block;
+        height: 14px;
+        width: auto;
+        flex: none;
+      }
+
+      /* Logo officiel très sombre : un liseré clair le détache du fond */
+      img[src$="hadolint.png"] {
+        filter: drop-shadow(0 0 0.6px #e6ecea) drop-shadow(0 0 0.6px #e6ecea);
+      }
+
+      .hero-meta .nw {
+        white-space: nowrap;
+      }
+
+      .tags .brand {
+        color: var(--text-2);
+      }
+
+      /* Logos des technologies d'une étape du pipeline */
+      .tech {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        margin-top: 14px;
+      }
+
+      .tech img {
+        height: 20px;
       }
 
       /* Chiffres */
@@ -921,6 +959,9 @@
       }
 
       .term-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
         padding: 13px 18px;
         border: 0;
         border-bottom: 2px solid transparent;
@@ -1244,12 +1285,18 @@
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
-      <symbol id="mark" viewBox="0 0 32 32">
-        <rect width="32" height="32" rx="7" fill="#1f3139" />
-        <path d="M9 8v16" stroke="#5fa8a3" stroke-width="2.5" stroke-linecap="round" />
-        <circle cx="9" cy="10" r="2.5" fill="#e6ecea" />
-        <circle cx="9" cy="22" r="2.5" fill="#e6ecea" />
-        <path d="M15 12h8M15 20h5" stroke="#e6ecea" stroke-width="2.5" stroke-linecap="round" />
+      <linearGradient id="mark-tile" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#11908a" />
+        <stop offset="1" stop-color="#0a5e5a" />
+      </linearGradient>
+      <!-- Marque : un D dont le fût est le rail à deux arrêts, et le triangle « déployer » -->
+      <symbol id="mark" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="url(#mark-tile)" />
+        <path d="M19.5 16.5h11a15.5 15.5 0 0 1 0 31h-11" fill="none" stroke="#f2f6f5" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M19.5 16.5v31" stroke="#8fd0ca" stroke-width="3" />
+        <circle cx="19.5" cy="16.5" r="4.6" fill="#f2f6f5" />
+        <circle cx="19.5" cy="47.5" r="4.6" fill="#f2f6f5" />
+        <path d="M28 25.5 38 32 28 38.5Z" fill="#bfe3df" stroke="#bfe3df" stroke-width="3" stroke-linejoin="round" />
       </symbol>
       <symbol id="check" viewBox="0 0 24 24">
         <path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
@@ -1325,7 +1372,7 @@
               Voir le code sur GitHub
             </a>
           </div>
-          <p class="hero-meta">Un seul serveur Linux · Docker Compose ou systemd · sans Kubernetes</p>
+          <p class="hero-meta">Un seul serveur <span class="nw"><img src="logos/linux.svg" width="14" height="14" alt="" /> Linux</span> · <span class="nw"><img src="logos/docker.svg" width="14" height="14" alt="" /> Docker Compose</span> ou <span class="nw"><img src="logos/systemd.svg" width="44" height="14" alt="" /> systemd</span> · sans Kubernetes</p>
 
           <ol class="rail" aria-label="Les étapes d'un déploiement">
             <li style="--i: 0"><span class="stop" aria-hidden="true">1</span>Récupération du commit</li>
@@ -1366,15 +1413,15 @@
         <div class="wrap">
           <p id="stack-titre">Construit sur des briques éprouvées, que vous connaissez déjà</p>
           <ul class="chips">
-            <li style="--brand: #00add8">Go</li>
-            <li style="--brand: #4169e1">PostgreSQL</li>
-            <li style="--brand: #ff4438">Redis</li>
-            <li style="--brand: #61dafb">React</li>
-            <li style="--brand: #2496ed">Docker Compose</li>
-            <li style="--brand: #2496ed">BuildKit</li>
-            <li style="--brand: #24a1c1">Traefik</li>
-            <li style="--brand: #f9a03c">Let's Encrypt</li>
-            <li style="--brand: #f38020">Cloudflare</li>
+            <li><img src="logos/go.svg" width="18" height="18" alt="" />Go</li>
+            <li><img src="logos/postgresql.svg" width="18" height="18" alt="" />PostgreSQL</li>
+            <li><img src="logos/redis.svg" width="18" height="18" alt="" />Redis</li>
+            <li><img src="logos/react.svg" width="18" height="18" alt="" />React</li>
+            <li><img src="logos/docker.svg" width="18" height="18" alt="" />Docker Compose</li>
+            <li><img src="logos/docker.svg" width="18" height="18" alt="" />BuildKit</li>
+            <li><img src="logos/traefikproxy.svg" width="18" height="18" alt="" />Traefik</li>
+            <li><img src="logos/letsencrypt.svg" width="18" height="18" alt="" />Let's Encrypt</li>
+            <li><img src="logos/cloudflare.svg" width="18" height="18" alt="" />Cloudflare</li>
           </ul>
         </div>
       </section>
@@ -1393,16 +1440,19 @@
             <li>
               <h3>Récupération du commit</h3>
               <p>Le commit exact est cloné depuis GitHub ou GitLab, avec un jeton jamais écrit dans les logs.</p>
+              <div class="tech" aria-hidden="true"><img src="logos/github.svg" width="20" height="20" alt="" title="GitHub" /><img src="logos/gitlab.svg" width="20" height="20" alt="" title="GitLab" /></div>
             </li>
             <li>
               <h3>Build de l'image</h3>
               <p>
                 BuildKit rootless, dans un démon isolé : le code construit n'a jamais accès au socket Docker de l'hôte.
               </p>
+              <div class="tech" aria-hidden="true"><img src="logos/docker.svg" width="20" height="20" alt="" title="Docker" /></div>
             </li>
             <li>
               <h3>Analyse de sécurité</h3>
               <p>Semgrep, Gitleaks, Hadolint, Trivy, Grype et Syft examinent le code, le Dockerfile et l'image.</p>
+              <div class="tech" aria-hidden="true"><img src="logos/semgrep.svg" width="51" height="20" alt="" title="Semgrep" /><img src="logos/hadolint.png" width="20" height="20" alt="" title="Hadolint" /><img src="logos/trivy.svg" width="20" height="20" alt="" title="Trivy" /><img src="logos/grype.png" width="20" height="20" alt="" title="Grype" /><img src="logos/syft.png" width="20" height="20" alt="" title="Syft" /></div>
             </li>
             <li>
               <h3>Security Gate</h3>
@@ -1414,6 +1464,7 @@
                 L'image est lancée par son digest dans un projet Docker Compose dédié à l'environnement, avec ses
                 variables.
               </p>
+              <div class="tech" aria-hidden="true"><img src="logos/docker.svg" width="20" height="20" alt="" title="Docker" /></div>
             </li>
             <li>
               <h3>Vérification de santé</h3>
@@ -1421,6 +1472,7 @@
                 DeployOps interroge <code>/healthz</code> jusqu'à stabilisation, puis Traefik bascule le trafic vers
                 la nouvelle version.
               </p>
+              <div class="tech" aria-hidden="true"><img src="logos/traefikproxy.svg" width="20" height="20" alt="" title="Traefik" /></div>
             </li>
           </ol>
           <p class="note">
@@ -1605,13 +1657,13 @@
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="7" r="2.2" /><path d="M6 8.2v7.6M18 9.2v.8a4 4 0 0 1-4 4H8.2" /></svg></div>
               <h3>GitHub et GitLab</h3>
               <p>Connectez un compte, choisissez le dépôt et la branche de chaque environnement. GitLab auto-hébergé compris.</p>
-              <div class="tags"><span>webhooks signés</span><span>dépôts privés</span></div>
+              <div class="tags"><span class="brand"><img src="logos/github.svg" width="14" height="14" alt="" />GitHub</span><span class="brand"><img src="logos/gitlab.svg" width="14" height="14" alt="" />GitLab</span><span>webhooks signés</span><span>dépôts privés</span></div>
             </article>
             <article class="card">
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg></div>
               <h3>Builds isolés</h3>
               <p>Votre Dockerfile, construit par BuildKit rootless dans un démon dédié, aux ressources limitées.</p>
-              <div class="tags"><span>sans socket Docker</span><span>digest OCI</span></div>
+              <div class="tags"><span class="brand"><img src="logos/docker.svg" width="14" height="14" alt="" />BuildKit</span><span>sans socket Docker</span><span>digest OCI</span></div>
             </article>
             <article class="card">
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></div>
@@ -1623,13 +1675,13 @@
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg></div>
               <h3>Domaines et certificats</h3>
               <p>Plusieurs domaines par environnement, redirections, certificats Let's Encrypt obtenus et renouvelés seuls.</p>
-              <div class="tags"><span>HTTP-01</span><span>DNS-01</span><span>wildcard</span></div>
+              <div class="tags"><span class="brand"><img src="logos/letsencrypt.svg" width="14" height="14" alt="" />Let's Encrypt</span><span>HTTP-01</span><span>DNS-01</span><span>wildcard</span></div>
             </article>
             <article class="card">
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6Z" /><path d="m9 12 2 2 4-4" /></svg></div>
               <h3>Security Gate</h3>
               <p>Six scanners à chaque build et une politique par application, bloquante ou informative.</p>
-              <div class="tags"><span>Trivy</span><span>Grype</span><span>Gitleaks</span><span>+3</span></div>
+              <div class="tags"><span class="brand"><img src="logos/trivy.svg" width="14" height="14" alt="" />Trivy</span><span class="brand"><img src="logos/grype.png" width="14" height="14" alt="" />Grype</span><span class="brand"><img src="logos/syft.png" width="14" height="14" alt="" />Syft</span><span class="brand"><img src="logos/semgrep.svg" width="36" height="14" alt="" />Semgrep</span><span class="brand"><img src="logos/hadolint.png" width="14" height="14" alt="" />Hadolint</span><span class="brand">Gitleaks</span></div>
             </article>
             <article class="card">
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5" /><path d="M4 4v4.5h4.5" /></svg></div>
@@ -1641,7 +1693,7 @@
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></svg></div>
               <h3>Notifications</h3>
               <p>Succès, échecs, blocages et certificats, envoyés aux canaux de votre équipe.</p>
-              <div class="tags"><span>Gotify</span><span>Telegram</span><span>e-mail</span><span>webhook</span></div>
+              <div class="tags"><span class="brand"><img src="logos/gotify.svg" width="14" height="14" alt="" />Gotify</span><span class="brand"><img src="logos/telegram.svg" width="14" height="14" alt="" />Telegram</span><span>e-mail</span><span>webhook</span></div>
             </article>
             <article class="card">
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M16.5 14.5c2.4.2 4 1.9 4.5 4.5" /></svg></div>
@@ -1653,7 +1705,7 @@
               <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18Z" /></svg></div>
               <h3>Homelab, sans port ouvert</h3>
               <p>Derrière une box Internet, Cloudflare Tunnel publie la console et les applications en HTTPS.</p>
-              <div class="tags"><span>cloudflared</span><span>option</span></div>
+              <div class="tags"><span class="brand"><img src="logos/cloudflare.svg" width="14" height="14" alt="" />cloudflared</span><span>option</span></div>
             </article>
           </div>
         </div>
@@ -1728,9 +1780,9 @@
           <div class="install">
             <div class="term">
               <div class="term-tabs" role="tablist" aria-label="Mode d'installation" hidden>
-                <button class="term-tab" type="button" role="tab" id="i-compose" aria-controls="ip-compose" aria-selected="true">Docker Compose</button>
-                <button class="term-tab" type="button" role="tab" id="i-native" aria-controls="ip-native" aria-selected="false" tabindex="-1">systemd natif</button>
-                <button class="term-tab" type="button" role="tab" id="i-tunnel" aria-controls="ip-tunnel" aria-selected="false" tabindex="-1">Homelab (tunnel)</button>
+                <button class="term-tab" type="button" role="tab" id="i-compose" aria-controls="ip-compose" aria-selected="true"><img src="logos/docker.svg" width="14" height="14" alt="" />Docker Compose</button>
+                <button class="term-tab" type="button" role="tab" id="i-native" aria-controls="ip-native" aria-selected="false" tabindex="-1"><img src="logos/systemd.svg" width="44" height="14" alt="" />systemd natif</button>
+                <button class="term-tab" type="button" role="tab" id="i-tunnel" aria-controls="ip-tunnel" aria-selected="false" tabindex="-1"><img src="logos/cloudflare.svg" width="14" height="14" alt="" />Homelab (tunnel)</button>
               </div>
               <div class="term-panel" id="ip-compose" role="tabpanel" aria-labelledby="i-compose">
                 <button class="copy" type="button" data-copy hidden><svg width="14" height="14" aria-hidden="true"><use href="#copy" /></svg><span>Copier</span></button>
@@ -1863,7 +1915,7 @@ COMPOSE_PROFILES=tunnel
         </div>
         <div class="credits">
           <span>Conçu et développé par <a href="https://www.alexandrebouttier.fr" rel="author">Alexandre Bouttier</a></span>
-          <span>Les noms des technologies citées sont des marques de leurs propriétaires.</span>
+          <span>Logos : <a href="https://simpleicons.org">Simple Icons</a> (CC0), Let's Encrypt (CC BY-NC 4.0), Gotify (CC BY 4.0, gopher de Renee French), systemd (Tobias Bernard, CC BY-SA 4.0), Grype et Syft (Anchore), Semgrep et Hadolint (leurs projets). Noms et logos sont des marques de leurs propriétaires.</span>
         </div>
       </div>
     </footer>
