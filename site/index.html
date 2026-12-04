@@ -1,0 +1,1937 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DeployOps · déploiement auto-hébergé, du commit au conteneur</title>
+    <meta
+      name="description"
+      content="DeployOps construit, analyse et déploie vos applications depuis GitHub ou GitLab sur votre propre serveur Docker : build isolé, Security Gate, Docker Compose, Traefik et HTTPS Let's Encrypt. Sans Kubernetes."
+    />
+    <meta name="author" content="Alexandre Bouttier" />
+    <meta property="og:title" content="DeployOps" />
+    <meta
+      property="og:description"
+      content="Du commit au conteneur, sur votre propre serveur. Build isolé, Security Gate, Docker Compose et HTTPS, sans Kubernetes."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://alexandrebouttierdev.github.io/deployops/" />
+    <meta property="og:image" content="https://alexandrebouttierdev.github.io/deployops/og-preview.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0c171b" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.bunny.net" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.bunny.net/css?family=ibm-plex-sans:400,500,600|ibm-plex-mono:400,500&display=swap"
+    />
+    <style>
+      :root {
+        --bg: #0c171b;
+        --bg-2: #0f1d22;
+        --surface: #13232a;
+        --raised: #1a2e36;
+        --line: #233a43;
+        --line-2: #304c56;
+        --text: #e6ecea;
+        --text-2: #b3c3c1;
+        --text-3: #8ea3a2;
+        --petrol: #0b6e69;
+        --petrol-strong: #085551;
+        --accent: #5fa8a3;
+        --accent-2: #8cc7c2;
+        --ok: #6cc59a;
+        --warn: #e3ad55;
+        --fault: #f0857a;
+        --sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --radius: 14px;
+        --wrap: 1180px;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 84px;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 400 16px/1.6 var(--sans);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      img,
+      svg {
+        display: block;
+      }
+
+      a {
+        color: inherit;
+      }
+
+      code,
+      kbd {
+        font-family: var(--mono);
+        font-size: 0.92em;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+
+      .wrap {
+        width: 100%;
+        max-width: var(--wrap);
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      .skip {
+        position: absolute;
+        left: 16px;
+        top: -60px;
+        z-index: 50;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: var(--text);
+        color: var(--bg);
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      .skip:focus {
+        top: 12px;
+      }
+
+      /* ---------- En-tête ---------- */
+
+      .top {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: rgba(12, 23, 27, 0.82);
+        backdrop-filter: saturate(140%) blur(12px);
+        -webkit-backdrop-filter: saturate(140%) blur(12px);
+        border-bottom: 1px solid transparent;
+        transition: border-color 0.2s;
+      }
+
+      .top.scrolled {
+        border-bottom-color: var(--line);
+      }
+
+      .top .wrap {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        height: 64px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 18px;
+        letter-spacing: -0.01em;
+        text-decoration: none;
+      }
+
+      .nav-links {
+        display: flex;
+        gap: 24px;
+        margin-right: auto;
+      }
+
+      .nav-links a {
+        color: var(--text-2);
+        font-size: 15px;
+        text-decoration: none;
+        transition: color 0.15s;
+      }
+
+      .nav-links a:hover {
+        color: var(--text);
+      }
+
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 0 18px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        font: 500 15px/1 var(--sans);
+        text-decoration: none;
+        cursor: pointer;
+        transition:
+          background 0.15s,
+          border-color 0.15s,
+          color 0.15s;
+        white-space: nowrap;
+      }
+
+      .btn-primary {
+        background: var(--petrol);
+        border-color: #13857f;
+        color: #fff;
+        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset;
+      }
+
+      .btn-primary:hover {
+        background: #0d7c76;
+      }
+
+      .btn-ghost {
+        border-color: var(--line-2);
+        color: var(--text);
+        background: rgba(255, 255, 255, 0.02);
+      }
+
+      .btn-ghost:hover {
+        border-color: #44646f;
+        background: rgba(255, 255, 255, 0.05);
+      }
+
+      .btn-lg {
+        min-height: 48px;
+        padding: 0 22px;
+        font-size: 16px;
+      }
+
+      /* ---------- Hero ---------- */
+
+      .hero {
+        position: relative;
+        padding: 88px 0 0;
+        isolation: isolate;
+      }
+
+      .hero::before {
+        content: "";
+        position: absolute;
+        inset: -64px 0 auto;
+        height: 820px;
+        z-index: -1;
+        background:
+          radial-gradient(60% 55% at 50% 0%, rgba(11, 110, 105, 0.32), transparent 70%),
+          linear-gradient(to right, rgba(95, 168, 163, 0.07) 1px, transparent 1px) 0 0 / 56px 56px,
+          linear-gradient(to bottom, rgba(95, 168, 163, 0.07) 1px, transparent 1px) 0 0 / 56px 56px;
+        -webkit-mask-image: radial-gradient(70% 70% at 50% 20%, #000 40%, transparent 100%);
+        mask-image: radial-gradient(70% 70% at 50% 20%, #000 40%, transparent 100%);
+      }
+
+      .hero-copy {
+        text-align: center;
+        max-width: 900px;
+      }
+
+      .announce {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px 14px 5px 6px;
+        border: 1px solid var(--line-2);
+        border-radius: 999px;
+        background: rgba(19, 35, 42, 0.8);
+        color: var(--text-2);
+        font-size: 14px;
+        text-decoration: none;
+        transition: border-color 0.15s;
+      }
+
+      .announce:hover {
+        border-color: var(--accent);
+      }
+
+      .announce b {
+        padding: 2px 10px;
+        border-radius: 999px;
+        background: rgba(95, 168, 163, 0.16);
+        color: var(--accent-2);
+        font-weight: 500;
+        font-size: 13px;
+      }
+
+      h1 {
+        margin: 26px 0 0;
+        font-size: clamp(38px, 6.2vw, 68px);
+        line-height: 1.04;
+        font-weight: 600;
+        letter-spacing: -0.035em;
+        text-wrap: balance;
+      }
+
+      h1 span {
+        color: var(--text-3);
+      }
+
+      .lede {
+        max-width: 680px;
+        margin: 24px auto 0;
+        color: var(--text-2);
+        font-size: clamp(17px, 2vw, 19px);
+        line-height: 1.6;
+        text-wrap: pretty;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+        margin-top: 34px;
+      }
+
+      .hero-meta {
+        margin: 20px 0 0;
+        color: var(--text-3);
+        font-size: 14px;
+      }
+
+      /* Rail du pipeline, signature visuelle */
+
+      .rail {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        max-width: 960px;
+        margin: 64px auto 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .rail::before,
+      .rail::after {
+        content: "";
+        position: absolute;
+        left: calc(100% / 12);
+        right: calc(100% / 12);
+        top: 15px;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--line-2);
+      }
+
+      .rail::after {
+        background: linear-gradient(90deg, var(--petrol), var(--accent));
+        transform-origin: left center;
+        animation: rail-grow 2.6s cubic-bezier(0.65, 0, 0.35, 1) 0.3s both;
+      }
+
+      @keyframes rail-grow {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+
+      .rail li {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 0 6px;
+        text-align: center;
+        color: var(--text-2);
+        font-size: 14px;
+        line-height: 1.35;
+      }
+
+      .rail .stop {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        border: 2px solid var(--line-2);
+        background: var(--bg);
+        color: var(--text-3);
+        font: 500 13px/1 var(--mono);
+        animation: stop-on 0.4s ease-out both;
+        animation-delay: calc(0.3s + var(--i) * 0.43s);
+      }
+
+      @keyframes stop-on {
+        to {
+          border-color: var(--accent);
+          background: var(--petrol);
+          color: #fff;
+        }
+      }
+
+      .rail .gate .stop {
+        border-radius: 9px;
+      }
+
+      /* Fenêtre de navigateur */
+
+      .preview {
+        margin-top: 64px;
+      }
+
+      .window {
+        position: relative;
+        margin: 0;
+        border: 1px solid var(--line-2);
+        border-radius: 16px;
+        background: var(--surface);
+        overflow: hidden;
+        box-shadow:
+          0 0 0 1px rgba(0, 0, 0, 0.3),
+          0 40px 120px -30px rgba(0, 0, 0, 0.75),
+          0 0 160px -40px rgba(11, 110, 105, 0.45);
+      }
+
+      .window-bar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 42px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--raised);
+      }
+
+      .dots {
+        display: flex;
+        gap: 7px;
+      }
+
+      .dots i {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--line-2);
+      }
+
+      .url {
+        flex: 1;
+        display: flex;
+        justify-content: center;
+      }
+
+      .url span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        max-width: 100%;
+        padding: 4px 14px;
+        border-radius: 7px;
+        background: var(--bg-2);
+        color: var(--text-3);
+        font: 13px/1.4 var(--mono);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .url svg {
+        flex: none;
+        color: var(--ok);
+      }
+
+      .shot {
+        width: 100%;
+        height: auto;
+        background: #f4f6f5;
+      }
+
+      .window figcaption,
+      .caption {
+        padding: 10px 16px;
+        border-top: 1px solid var(--line);
+        color: var(--text-3);
+        font-size: 13px;
+        text-align: center;
+      }
+
+      /* ---------- Sections ---------- */
+
+      main > section {
+        padding: 112px 0 0;
+      }
+
+      .section-head {
+        max-width: 720px;
+        margin-bottom: 48px;
+      }
+
+      .section-head.center {
+        margin-left: auto;
+        margin-right: auto;
+        text-align: center;
+      }
+
+      .kicker {
+        display: inline-block;
+        margin-bottom: 14px;
+        color: var(--accent);
+        font: 500 13px/1 var(--mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: clamp(30px, 4vw, 44px);
+        line-height: 1.1;
+        font-weight: 600;
+        letter-spacing: -0.028em;
+        text-wrap: balance;
+      }
+
+      .section-head p {
+        margin: 16px 0 0;
+        color: var(--text-2);
+        font-size: 18px;
+        text-wrap: pretty;
+      }
+
+      h3 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.3;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      /* Briques techniques */
+
+      .stack {
+        padding-top: 72px !important;
+      }
+
+      .stack p {
+        margin: 0 0 22px;
+        color: var(--text-3);
+        font-size: 14px;
+        text-align: center;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .chips li {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 8px 15px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--text-2);
+        font-size: 15px;
+      }
+
+      .chips li::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--brand, var(--accent));
+      }
+
+      /* Pipeline détaillé */
+
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--line);
+        overflow: hidden;
+        counter-reset: step;
+      }
+
+      .steps li {
+        position: relative;
+        padding: 28px 28px 30px;
+        background: var(--bg-2);
+        counter-increment: step;
+      }
+
+      .steps li::before {
+        content: "0" counter(step);
+        display: block;
+        margin-bottom: 18px;
+        color: var(--accent);
+        font: 500 13px/1 var(--mono);
+      }
+
+      .steps p {
+        margin: 10px 0 0;
+        color: var(--text-2);
+        font-size: 15px;
+      }
+
+      .steps code {
+        color: var(--text);
+      }
+
+      .note {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        margin: 22px 0 0;
+        color: var(--text-3);
+        font-size: 15px;
+      }
+
+      .note svg {
+        flex: none;
+        margin-top: 3px;
+        color: var(--accent);
+      }
+
+      /* Visite en images */
+
+      .tour-tabs {
+        display: flex;
+        gap: 6px;
+        margin: 0 0 28px;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--bg-2);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .tour-tabs::-webkit-scrollbar {
+        display: none;
+      }
+
+      .tour-tab {
+        flex: 1 0 auto;
+        padding: 9px 14px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-2);
+        font: 500 14px/1.2 var(--sans);
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          background 0.15s,
+          color 0.15s;
+      }
+
+      .tour-tab:hover {
+        color: var(--text);
+      }
+
+      .tour-tab[aria-selected="true"] {
+        background: var(--raised);
+        color: var(--text);
+        box-shadow: 0 0 0 1px var(--line-2) inset;
+      }
+
+      .tour-panel {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+        gap: 48px;
+        align-items: center;
+      }
+
+      .tour-panel + .tour-panel {
+        margin-top: 64px;
+      }
+
+      .js .tour-panel + .tour-panel {
+        margin-top: 0;
+      }
+
+      .tour-panel h3 {
+        font-size: 26px;
+        letter-spacing: -0.02em;
+      }
+
+      .tour-panel p {
+        margin: 14px 0 0;
+        color: var(--text-2);
+        font-size: 17px;
+      }
+
+      .checks {
+        display: grid;
+        gap: 10px;
+        margin: 22px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .checks li {
+        display: flex;
+        gap: 10px;
+        color: var(--text-2);
+        font-size: 15px;
+      }
+
+      .checks svg {
+        flex: none;
+        margin-top: 4px;
+        color: var(--ok);
+      }
+
+      .frame {
+        margin: 0;
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: var(--surface);
+        box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7);
+      }
+
+      .frame img {
+        width: 100%;
+        height: auto;
+        background: #f4f6f5;
+      }
+
+      .tour-foot {
+        margin: 26px 0 0;
+        color: var(--text-3);
+        font-size: 14px;
+        text-align: center;
+      }
+
+      /* Fonctionnalités */
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+      }
+
+      .card {
+        position: relative;
+        padding: 26px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--surface), var(--bg-2));
+        transition: border-color 0.2s;
+      }
+
+      .card:hover {
+        border-color: var(--line-2);
+      }
+
+      .icon {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        margin-bottom: 18px;
+        border: 1px solid rgba(95, 168, 163, 0.3);
+        border-radius: 10px;
+        background: rgba(11, 110, 105, 0.18);
+        color: var(--accent-2);
+      }
+
+      .icon svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .card p {
+        margin: 10px 0 0;
+        color: var(--text-2);
+        font-size: 15px;
+      }
+
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 16px;
+      }
+
+      .tags span {
+        padding: 3px 9px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--text-3);
+        font: 12.5px/1.5 var(--mono);
+      }
+
+      /* Chiffres */
+
+      .figures {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .figures li {
+        padding: 34px 24px;
+      }
+
+      .figures li + li {
+        border-left: 1px solid var(--line);
+      }
+
+      .figures b {
+        display: block;
+        font-size: 44px;
+        line-height: 1;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+      }
+
+      .figures span {
+        display: block;
+        margin-top: 10px;
+        color: var(--text-2);
+        font-size: 15px;
+      }
+
+      /* Sécurité */
+
+      .split {
+        display: grid;
+        grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+        gap: 64px;
+        align-items: start;
+      }
+
+      .split .section-head {
+        position: sticky;
+        top: 110px;
+        margin: 0;
+      }
+
+      .split .section-head .btn {
+        margin-top: 28px;
+      }
+
+      .sec-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 14px;
+      }
+
+      .sec {
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--bg-2);
+      }
+
+      .sec h3 {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        font-size: 16px;
+      }
+
+      .sec h3 svg {
+        flex: none;
+        margin-top: 2px;
+        color: var(--ok);
+      }
+
+      .sec p {
+        margin: 8px 0 0 28px;
+        color: var(--text-2);
+        font-size: 14.5px;
+      }
+
+      /* Installation */
+
+      .install {
+        display: grid;
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        gap: 28px;
+        align-items: start;
+      }
+
+      .term {
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius);
+        background: #081115;
+        overflow: hidden;
+      }
+
+      .term-tabs {
+        display: flex;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .term-tab {
+        padding: 13px 18px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: var(--text-3);
+        font: 500 14px/1.2 var(--sans);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .term-tab:hover {
+        color: var(--text);
+      }
+
+      .term-tab[aria-selected="true"] {
+        border-bottom-color: var(--accent);
+        color: var(--text);
+      }
+
+      .term-panel {
+        position: relative;
+      }
+
+      .term pre {
+        margin: 0;
+        padding: 22px 24px 24px;
+        overflow-x: auto;
+        color: #d6e2e0;
+        font: 13.5px/1.75 var(--mono);
+        tab-size: 2;
+      }
+
+      .term .c {
+        color: #6f8786;
+      }
+
+      .term .p {
+        color: var(--accent);
+        user-select: none;
+      }
+
+      .copy {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border: 1px solid var(--line-2);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text-2);
+        font: 500 13px/1 var(--sans);
+        cursor: pointer;
+      }
+
+      .copy:hover {
+        color: var(--text);
+        border-color: #44646f;
+      }
+
+      .term-foot {
+        margin: 0;
+        padding: 14px 24px;
+        border-top: 1px solid var(--line);
+        color: var(--text-3);
+        font-size: 14px;
+      }
+
+      .term-foot a {
+        color: var(--accent-2);
+      }
+
+      .how {
+        display: grid;
+        gap: 14px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: how;
+      }
+
+      .how li {
+        display: grid;
+        grid-template-columns: 36px 1fr;
+        gap: 4px 14px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--bg-2);
+        counter-increment: how;
+      }
+
+      .how li::before {
+        content: counter(how);
+        grid-row: span 2;
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: var(--petrol);
+        color: #fff;
+        font: 500 14px/1 var(--mono);
+      }
+
+      .how h3 {
+        font-size: 16px;
+        align-self: center;
+      }
+
+      .how p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 14.5px;
+      }
+
+      .req {
+        margin: 18px 0 0;
+        color: var(--text-3);
+        font-size: 14px;
+      }
+
+      /* Appel final */
+
+      .final {
+        padding-bottom: 120px !important;
+      }
+
+      .final-box {
+        position: relative;
+        padding: 72px 32px;
+        border: 1px solid var(--line-2);
+        border-radius: 22px;
+        text-align: center;
+        overflow: hidden;
+        isolation: isolate;
+        background: var(--surface);
+      }
+
+      .final-box::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background:
+          radial-gradient(70% 90% at 50% 120%, rgba(11, 110, 105, 0.55), transparent 70%),
+          linear-gradient(to right, rgba(95, 168, 163, 0.06) 1px, transparent 1px) 0 0 / 40px 40px;
+      }
+
+      .final-box p {
+        margin: 16px auto 0;
+        max-width: 560px;
+        color: var(--text-2);
+        font-size: 18px;
+      }
+
+      /* Pied de page */
+
+      footer {
+        border-top: 1px solid var(--line);
+        background: var(--bg-2);
+      }
+
+      .foot {
+        display: grid;
+        grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+        gap: 48px;
+        padding: 56px 0 40px;
+      }
+
+      .foot-about p {
+        max-width: 340px;
+        margin: 14px 0 0;
+        color: var(--text-3);
+        font-size: 14.5px;
+      }
+
+      footer nav {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 24px;
+      }
+
+      footer nav div {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      footer nav b {
+        margin-bottom: 4px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      footer nav a {
+        color: var(--text-3);
+        font-size: 14.5px;
+        text-decoration: none;
+      }
+
+      footer nav a:hover {
+        color: var(--text);
+      }
+
+      .credits {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px 24px;
+        padding: 22px 0 32px;
+        border-top: 1px solid var(--line);
+        color: var(--text-3);
+        font-size: 13.5px;
+      }
+
+      .credits a {
+        color: var(--text-2);
+      }
+
+      /* ---------- Écrans moyens et petits ---------- */
+
+      @media (max-width: 1020px) {
+        .nav-links {
+          display: none;
+        }
+        .top .wrap {
+          justify-content: space-between;
+        }
+        .tour-panel,
+        .split,
+        .install,
+        .foot {
+          grid-template-columns: 1fr;
+          gap: 32px;
+        }
+        .split .section-head {
+          position: static;
+        }
+        .grid,
+        .steps {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .figures {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .figures li:nth-child(3) {
+          border-left: 0;
+        }
+        .figures li:nth-child(n + 3) {
+          border-top: 1px solid var(--line);
+        }
+      }
+
+      @media (max-width: 680px) {
+        .wrap {
+          padding: 0 16px;
+        }
+        .hero {
+          padding-top: 56px;
+        }
+        main > section {
+          padding-top: 80px;
+        }
+        .top-actions .btn-ghost {
+          padding: 0 12px;
+        }
+        .top-actions .label {
+          display: none;
+        }
+        .actions .btn {
+          flex: 1 1 100%;
+        }
+        .rail {
+          grid-template-columns: repeat(3, 1fr);
+          row-gap: 26px;
+          margin-top: 48px;
+        }
+        .rail::before,
+        .rail::after {
+          display: none;
+        }
+        .rail li {
+          font-size: 13px;
+        }
+        .preview {
+          margin-top: 48px;
+        }
+        .window-bar .dots {
+          display: none;
+        }
+        .grid,
+        .steps,
+        .sec-grid,
+        footer nav {
+          grid-template-columns: 1fr;
+        }
+        .figures li {
+          padding: 26px 16px;
+        }
+        .figures b {
+          font-size: 36px;
+        }
+        .term pre {
+          padding: 18px 16px 20px;
+          font-size: 12.5px;
+        }
+        .tour-panel h3 {
+          font-size: 22px;
+        }
+        .final-box {
+          padding: 52px 20px;
+        }
+        footer nav {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 32 32">
+        <rect width="32" height="32" rx="7" fill="#1f3139" />
+        <path d="M9 8v16" stroke="#5fa8a3" stroke-width="2.5" stroke-linecap="round" />
+        <circle cx="9" cy="10" r="2.5" fill="#e6ecea" />
+        <circle cx="9" cy="22" r="2.5" fill="#e6ecea" />
+        <path d="M15 12h8M15 20h5" stroke="#e6ecea" stroke-width="2.5" stroke-linecap="round" />
+      </symbol>
+      <symbol id="check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="github" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
+        />
+      </symbol>
+      <symbol id="lock" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="5" y="11" width="14" height="10" rx="2" />
+          <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+        </g>
+      </symbol>
+      <symbol id="copy" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15V6a2 2 0 0 1 2-2h8" />
+        </g>
+      </symbol>
+      <symbol id="info" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5M12 8h.01" />
+        </g>
+      </symbol>
+    </svg>
+
+    <a class="skip" href="#contenu">Aller au contenu</a>
+
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="#top">
+          <svg width="28" height="28" aria-hidden="true"><use href="#mark" /></svg>
+          DeployOps
+        </a>
+        <nav class="nav-links" aria-label="Navigation principale">
+          <a href="#pipeline">Pipeline</a>
+          <a href="#fonctionnalites">Fonctionnalités</a>
+          <a href="#securite">Sécurité</a>
+          <a href="#installation">Installation</a>
+          <a href="https://github.com/alexandrebouttierdev/deployops/tree/dev/docs">Documentation</a>
+        </nav>
+        <div class="top-actions">
+          <a class="btn btn-ghost" href="https://github.com/alexandrebouttierdev/deployops">
+            <svg width="16" height="16" aria-hidden="true"><use href="#github" /></svg>
+            <span class="label">GitHub</span>
+          </a>
+          <a class="btn btn-primary" href="#installation">Installer</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="contenu">
+      <section class="hero" id="top">
+        <div class="wrap hero-copy">
+          <a class="announce" href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/homelab-cloudflare-tunnel.md">
+            <b>Nouveau</b>
+            Homelab : exposition par Cloudflare Tunnel, sans port ouvert
+            <span aria-hidden="true">→</span>
+          </a>
+          <h1>Du commit au conteneur, <span>sur votre propre serveur.</span></h1>
+          <p class="lede">
+            DeployOps construit, analyse et déploie vos applications depuis GitHub ou GitLab sur votre serveur Docker.
+            Chaque déploiement est tracé, passe une Security Gate, puis Traefik le publie sous vos domaines, en HTTPS.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary btn-lg" href="#installation">Installer DeployOps</a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/alexandrebouttierdev/deployops">
+              <svg width="18" height="18" aria-hidden="true"><use href="#github" /></svg>
+              Voir le code sur GitHub
+            </a>
+          </div>
+          <p class="hero-meta">Un seul serveur Linux · Docker Compose ou systemd · sans Kubernetes</p>
+
+          <ol class="rail" aria-label="Les étapes d'un déploiement">
+            <li style="--i: 0"><span class="stop" aria-hidden="true">1</span>Récupération du commit</li>
+            <li style="--i: 1"><span class="stop" aria-hidden="true">2</span>Build de l'image</li>
+            <li style="--i: 2"><span class="stop" aria-hidden="true">3</span>Analyse de sécurité</li>
+            <li class="gate" style="--i: 3"><span class="stop" aria-hidden="true">4</span>Security Gate</li>
+            <li style="--i: 4"><span class="stop" aria-hidden="true">5</span>Déploiement Compose</li>
+            <li style="--i: 5"><span class="stop" aria-hidden="true">6</span>Vérification de santé</li>
+          </ol>
+        </div>
+
+        <div class="wrap preview">
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true">
+              <div class="dots"><i></i><i></i><i></i></div>
+              <div class="url">
+                <span><svg width="12" height="12"><use href="#lock" /></svg>deploy.acme.dev/applications/boutique</span>
+              </div>
+              <div class="dots" style="visibility: hidden"><i></i><i></i><i></i></div>
+            </div>
+            <picture>
+              <source media="(max-width: 680px)" srcset="screens/console-mobile.webp" width="1200" height="1007" />
+              <img
+                class="shot"
+                src="screens/console.webp"
+                width="2400"
+                height="1500"
+                fetchpriority="high"
+                alt="Page d'une application dans DeployOps : la liste de ses déploiements en staging et en production, avec leur commit, leur déclencheur et leur statut (build en cours, réussi, bloqué par la Security Gate, échoué)."
+              />
+            </picture>
+            <figcaption>Capture de l'interface réelle, avec des données d'exemple</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="stack" aria-labelledby="stack-titre">
+        <div class="wrap">
+          <p id="stack-titre">Construit sur des briques éprouvées, que vous connaissez déjà</p>
+          <ul class="chips">
+            <li style="--brand: #00add8">Go</li>
+            <li style="--brand: #4169e1">PostgreSQL</li>
+            <li style="--brand: #ff4438">Redis</li>
+            <li style="--brand: #61dafb">React</li>
+            <li style="--brand: #2496ed">Docker Compose</li>
+            <li style="--brand: #2496ed">BuildKit</li>
+            <li style="--brand: #24a1c1">Traefik</li>
+            <li style="--brand: #f9a03c">Let's Encrypt</li>
+            <li style="--brand: #f38020">Cloudflare</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="pipeline" aria-labelledby="pipeline-titre">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="kicker">Pipeline</span>
+            <h2 id="pipeline-titre">Un push, six étapes, et vous savez toujours où en est votre déploiement.</h2>
+            <p>
+              Un webhook signé ou un clic lance le pipeline. Chaque étape est horodatée et journalisée ; un échec dit
+              où et pourquoi, sans aller lire le serveur.
+            </p>
+          </div>
+          <ol class="steps">
+            <li>
+              <h3>Récupération du commit</h3>
+              <p>Le commit exact est cloné depuis GitHub ou GitLab, avec un jeton jamais écrit dans les logs.</p>
+            </li>
+            <li>
+              <h3>Build de l'image</h3>
+              <p>
+                BuildKit rootless, dans un démon isolé : le code construit n'a jamais accès au socket Docker de l'hôte.
+              </p>
+            </li>
+            <li>
+              <h3>Analyse de sécurité</h3>
+              <p>Semgrep, Gitleaks, Hadolint, Trivy, Grype et Syft examinent le code, le Dockerfile et l'image.</p>
+            </li>
+            <li>
+              <h3>Security Gate</h3>
+              <p>La politique de l'application décide : déploiement autorisé, ou bloqué avec le constat en cause.</p>
+            </li>
+            <li>
+              <h3>Déploiement Compose</h3>
+              <p>
+                L'image est lancée par son digest dans un projet Docker Compose dédié à l'environnement, avec ses
+                variables.
+              </p>
+            </li>
+            <li>
+              <h3>Vérification de santé</h3>
+              <p>
+                DeployOps interroge <code>/healthz</code> jusqu'à stabilisation, puis Traefik bascule le trafic vers
+                la nouvelle version.
+              </p>
+            </li>
+          </ol>
+          <p class="note">
+            <svg width="18" height="18" aria-hidden="true"><use href="#info" /></svg>
+            Chaque déploiement réussi reste redéployable : revenir à la version précédente relance la même image, par
+            son digest, sans rebuild.
+          </p>
+        </div>
+      </section>
+
+      <section class="tour" aria-labelledby="tour-titre">
+        <div class="wrap">
+          <div class="section-head center">
+            <span class="kicker">En images</span>
+            <h2 id="tour-titre">Une console claire, pensée pour l'exploitation.</h2>
+            <p>Captures de l'interface réelle, avec des données d'exemple.</p>
+          </div>
+
+          <div class="tour-tabs" role="tablist" aria-label="Pages de la console" hidden>
+            <button class="tour-tab" type="button" role="tab" id="t-pipeline" aria-controls="p-pipeline" aria-selected="true">Déploiement en direct</button>
+            <button class="tour-tab" type="button" role="tab" id="t-gate" aria-controls="p-gate" aria-selected="false" tabindex="-1">Security Gate</button>
+            <button class="tour-tab" type="button" role="tab" id="t-policy" aria-controls="p-policy" aria-selected="false" tabindex="-1">Politique</button>
+            <button class="tour-tab" type="button" role="tab" id="t-domains" aria-controls="p-domains" aria-selected="false" tabindex="-1">Domaines</button>
+            <button class="tour-tab" type="button" role="tab" id="t-webhook" aria-controls="p-webhook" aria-selected="false" tabindex="-1">Webhooks</button>
+            <button class="tour-tab" type="button" role="tab" id="t-notif" aria-controls="p-notif" aria-selected="false" tabindex="-1">Notifications</button>
+            <button class="tour-tab" type="button" role="tab" id="t-users" aria-controls="p-users" aria-selected="false" tabindex="-1">Équipe</button>
+            <button class="tour-tab" type="button" role="tab" id="t-audit" aria-controls="p-audit" aria-selected="false" tabindex="-1">Audit</button>
+          </div>
+
+          <div class="tour-panel" id="p-pipeline" role="tabpanel" aria-labelledby="t-pipeline">
+            <div>
+              <h3>Suivez un déploiement en direct.</h3>
+              <p>Les étapes avancent sous vos yeux, avec leur durée, et les logs arrivent ligne par ligne.</p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Logs horodatés, étape par étape</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Secrets et jetons masqués dans la sortie</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Annulation à tout moment, état toujours cohérent</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/pipeline.webp" width="1600" height="1343" loading="lazy" alt="Déploiement staging en cours : préparation et récupération du commit réussies, build de l'image en cours depuis deux minutes, analyse, déploiement et vérification en attente, et les premières lignes de logs du build." />
+            </figure>
+          </div>
+
+          <div class="tour-panel" id="p-gate" role="tabpanel" aria-labelledby="t-gate">
+            <div>
+              <h3>Un rapport de sécurité à chaque build.</h3>
+              <p>
+                Six outils, un verdict. Chaque constat indique sa sévérité, le paquet ou le fichier en cause et la
+                version corrigée.
+              </p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Code, secrets, Dockerfile, dépendances et image</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Liens vers les CVE, filtres par sévérité</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>SBOM CycloneDX de chaque image</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/gate.webp" width="1600" height="1343" loading="lazy" alt="Section Sécurité d'un déploiement : Security Gate validée, résultat et durée de chaque scanner (Gitleaks, Hadolint, Semgrep, Trivy, Grype, Syft), puis la liste des constats avec leur sévérité." />
+            </figure>
+          </div>
+
+          <div class="tour-panel" id="p-policy" role="tabpanel" aria-labelledby="t-policy">
+            <div>
+              <h3>Votre politique, par application.</h3>
+              <p>
+                Mode bloquant ou informatif, scanners requis, nombre maximal de constats par sévérité. Chaque
+                déploiement garde la politique qui l'a jugé.
+              </p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Un secret détecté peut suffire à bloquer</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Un scanner requis en échec bloque le déploiement</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Seuils de la critique à l'information</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/policy.webp" width="1600" height="1343" loading="lazy" alt="Politique de sécurité de l'application Boutique : mode bloquant, six scanners exécutés dont Gitleaks et Trivy requis, zéro constat critique et trois élevés au maximum." />
+            </figure>
+          </div>
+
+          <div class="tour-panel" id="p-domains" role="tabpanel" aria-labelledby="t-domains">
+            <div>
+              <h3>Environnements, domaines et HTTPS.</h3>
+              <p>
+                Staging suit <code>develop</code>, production suit <code>main</code>. Chaque environnement reçoit ses
+                domaines, son certificat et sa redirection.
+              </p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Let's Encrypt HTTP-01 ou DNS-01, wildcard compris</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Enregistrements DNS gérés chez Cloudflare</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>DNS vérifié, renouvellement automatique</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/domains.webp" width="1600" height="1343" loading="lazy" alt="Environnements staging et production de l'application, puis ses domaines : staging.acme.dev, acme.dev et www.acme.dev redirigé vers le domaine principal, chacun avec DNS correct et certificat valide jusqu'en février 2027." />
+            </figure>
+          </div>
+
+          <div class="tour-panel" id="p-webhook" role="tabpanel" aria-labelledby="t-webhook">
+            <div>
+              <h3>Un push, un déploiement.</h3>
+              <p>
+                Collez l'URL et le secret dans GitHub ou GitLab. Chaque livraison reçue est listée, avec ce qu'elle a
+                déclenché, ou pourquoi elle a été ignorée.
+              </p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Signature vérifiée, livraisons dédupliquées</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Déploiement automatique par environnement</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Secret renouvelable en un clic</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/webhook.webp" width="1600" height="1343" loading="lazy" alt="Webhook configuré de l'application : URL à copier dans GitHub, puis les dernières livraisons, chacune avec sa branche, son commit et l'environnement déployé, dont une branche ignorée faute d'environnement en déploiement automatique." />
+            </figure>
+          </div>
+
+          <div class="tour-panel" id="p-notif" role="tabpanel" aria-labelledby="t-notif">
+            <div>
+              <h3>Prévenez l'équipe, là où elle lit.</h3>
+              <p>
+                Gotify, Telegram, e-mail ou webhook HTTP, avec les événements de votre choix. L'envoi est asynchrone :
+                un canal en panne ne retarde aucun déploiement.
+              </p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Déploiements, blocages, certificats, tâches</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Message de test et historique des envois</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Jetons chiffrés, jamais réaffichés</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/notifications.webp" width="1600" height="1343" loading="lazy" alt="Paramètres de notification : canaux Gotify, webhook HTTP vers Mattermost et Telegram, chacun avec ses événements, et les boutons Envoyer un test et Historique." />
+            </figure>
+          </div>
+
+          <div class="tour-panel" id="p-users" role="tabpanel" aria-labelledby="t-users">
+            <div>
+              <h3>Chacun son rôle.</h3>
+              <p>
+                Administrateur, Développeur ou Lecteur. Un compte s'active par un lien à usage unique : personne d'autre
+                ne connaît le mot de passe.
+              </p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Changement de rôle et désactivation immédiats</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Lien de réinitialisation à durée limitée</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Le dernier administrateur est protégé</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/users.webp" width="1600" height="1343" loading="lazy" alt="Liste des comptes : un administrateur, deux développeurs actifs et une lectrice en attente d'activation, avec les actions changer le rôle, lien de réinitialisation et désactiver." />
+            </figure>
+          </div>
+
+          <div class="tour-panel" id="p-audit" role="tabpanel" aria-labelledby="t-audit">
+            <div>
+              <h3>Qui a fait quoi, et d'où.</h3>
+              <p>
+                Le journal d'audit enregistre chaque modification et chaque tentative de connexion, réussie ou non. Les
+                valeurs saisies n'y figurent jamais.
+              </p>
+              <ul class="checks">
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Acteur, action, résultat, adresse IP</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Tentatives échouées bien visibles</li>
+                <li><svg width="16" height="16" aria-hidden="true"><use href="#check" /></svg>Identifiant de requête pour croiser avec les logs</li>
+              </ul>
+            </div>
+            <figure class="frame">
+              <img src="screens/audit.webp" width="1600" height="1343" loading="lazy" alt="Journal d'audit : connexions, certificat demandé, variable enregistrée, utilisateurs invités et deux tentatives de connexion échouées depuis une adresse externe, avec date, acteur, résultat et origine." />
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="fonctionnalites" aria-labelledby="fonctionnalites-titre">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="kicker">Fonctionnalités</span>
+            <h2 id="fonctionnalites-titre">Tout ce qu'il faut pour livrer, rien de ce qui alourdit.</h2>
+            <p>Une plateforme pour un serveur : vous gardez la main sur l'infrastructure, les secrets et les données.</p>
+          </div>
+          <div class="grid">
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="7" r="2.2" /><path d="M6 8.2v7.6M18 9.2v.8a4 4 0 0 1-4 4H8.2" /></svg></div>
+              <h3>GitHub et GitLab</h3>
+              <p>Connectez un compte, choisissez le dépôt et la branche de chaque environnement. GitLab auto-hébergé compris.</p>
+              <div class="tags"><span>webhooks signés</span><span>dépôts privés</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg></div>
+              <h3>Builds isolés</h3>
+              <p>Votre Dockerfile, construit par BuildKit rootless dans un démon dédié, aux ressources limitées.</p>
+              <div class="tags"><span>sans socket Docker</span><span>digest OCI</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></div>
+              <h3>Variables et secrets</h3>
+              <p>Par environnement. Les secrets sont chiffrés au repos, jamais réaffichés et masqués dans les logs.</p>
+              <div class="tags"><span>AES-256-GCM</span><span>rotation de clé</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg></div>
+              <h3>Domaines et certificats</h3>
+              <p>Plusieurs domaines par environnement, redirections, certificats Let's Encrypt obtenus et renouvelés seuls.</p>
+              <div class="tags"><span>HTTP-01</span><span>DNS-01</span><span>wildcard</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6Z" /><path d="m9 12 2 2 4-4" /></svg></div>
+              <h3>Security Gate</h3>
+              <p>Six scanners à chaque build et une politique par application, bloquante ou informative.</p>
+              <div class="tags"><span>Trivy</span><span>Grype</span><span>Gitleaks</span><span>+3</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5" /><path d="M4 4v4.5h4.5" /></svg></div>
+              <h3>Retour arrière</h3>
+              <p>Redéployez n'importe quelle version réussie en un clic : même image, même digest, sans rebuild.</p>
+              <div class="tags"><span>historique complet</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></svg></div>
+              <h3>Notifications</h3>
+              <p>Succès, échecs, blocages et certificats, envoyés aux canaux de votre équipe.</p>
+              <div class="tags"><span>Gotify</span><span>Telegram</span><span>e-mail</span><span>webhook</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M16.5 14.5c2.4.2 4 1.9 4.5 4.5" /></svg></div>
+              <h3>Équipe et audit</h3>
+              <p>Trois rôles, comptes activés par lien à usage unique, et un journal d'audit de chaque action sensible.</p>
+              <div class="tags"><span>administrateur</span><span>développeur</span><span>lecteur</span></div>
+            </article>
+            <article class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18Z" /></svg></div>
+              <h3>Homelab, sans port ouvert</h3>
+              <p>Derrière une box Internet, Cloudflare Tunnel publie la console et les applications en HTTPS.</p>
+              <div class="tags"><span>cloudflared</span><span>option</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="DeployOps en chiffres">
+        <div class="wrap">
+          <ul class="figures">
+            <li><b>6</b><span>étapes traçables par déploiement</span></li>
+            <li><b>6</b><span>scanners de sécurité intégrés</span></li>
+            <li><b>4</b><span>canaux de notification</span></li>
+            <li><b>1</b><span>serveur, aucun cluster à maintenir</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="securite" aria-labelledby="securite-titre">
+        <div class="wrap split">
+          <div class="section-head">
+            <span class="kicker">Sécurité</span>
+            <h2 id="securite-titre">Le code que vous construisez n'est pas fiable. DeployOps le sait.</h2>
+            <p>
+              Un outil qui détient vos clés de déploiement doit être plus prudent que les applications qu'il livre. Les
+              choix sont documentés dans des décisions d'architecture publiques.
+            </p>
+            <a class="btn btn-ghost" href="https://github.com/alexandrebouttierdev/deployops/tree/dev/docs/decisions">Lire les décisions (ADR)</a>
+          </div>
+          <div class="sec-grid">
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>Builds sans accès à l'hôte</h3>
+              <p>BuildKit rootless dans un démon séparé, sans socket Docker, avec mémoire et processeur limités.</p>
+            </div>
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>Secrets chiffrés au repos</h3>
+              <p>AES-256-GCM, clé hors de la base, rotation sans interruption. Jamais dans les logs ni dans l'API.</p>
+            </div>
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>Webhooks authentifiés</h3>
+              <p>Signature HMAC GitHub ou jeton GitLab vérifiés en temps constant, livraisons rejouées ignorées.</p>
+            </div>
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>Sessions robustes</h3>
+              <p>Mots de passe Argon2id, cookies sécurisés, protection CSRF et limitation des tentatives de connexion.</p>
+            </div>
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>Moindre privilège</h3>
+              <p>Rôles Administrateur, Développeur et Lecteur, vérifiés côté serveur à chaque requête.</p>
+            </div>
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>Images immuables</h3>
+              <p>Chaque déploiement lance l'image par son digest : ce qui a été scanné est exactement ce qui tourne.</p>
+            </div>
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>En-têtes durcis</h3>
+              <p>Content-Security-Policy stricte, HSTS, CORS fermé par défaut, cookies <code>SameSite</code>.</p>
+            </div>
+            <div class="sec">
+              <h3><svg width="18" height="18" aria-hidden="true"><use href="#check" /></svg>Dépôt lui-même scanné</h3>
+              <p>La CI de DeployOps passe ses propres scanners, et un test installe la plateforme de bout en bout.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="installation" aria-labelledby="installation-titre">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="kicker">Installation</span>
+            <h2 id="installation-titre">En service en quelques minutes.</h2>
+            <p>Docker Compose pour tout conteneuriser, ou des services systemd natifs. Les deux sont testés en CI.</p>
+          </div>
+          <div class="install">
+            <div class="term">
+              <div class="term-tabs" role="tablist" aria-label="Mode d'installation" hidden>
+                <button class="term-tab" type="button" role="tab" id="i-compose" aria-controls="ip-compose" aria-selected="true">Docker Compose</button>
+                <button class="term-tab" type="button" role="tab" id="i-native" aria-controls="ip-native" aria-selected="false" tabindex="-1">systemd natif</button>
+                <button class="term-tab" type="button" role="tab" id="i-tunnel" aria-controls="ip-tunnel" aria-selected="false" tabindex="-1">Homelab (tunnel)</button>
+              </div>
+              <div class="term-panel" id="ip-compose" role="tabpanel" aria-labelledby="i-compose">
+                <button class="copy" type="button" data-copy hidden><svg width="14" height="14" aria-hidden="true"><use href="#copy" /></svg><span>Copier</span></button>
+<pre><code><span class="c"># Image depuis le dépôt</span>
+<span class="p">$ </span>git clone https://github.com/alexandrebouttierdev/deployops.git
+<span class="p">$ </span>cd deployops &amp;&amp; make image
+
+<span class="c"># Répertoire d'installation, .env et clé de chiffrement générés</span>
+<span class="p">$ </span>sudo install -d -m 0750 /opt/deployops
+<span class="p">$ </span>sudo cp deploy/compose/{compose.yaml,traefik.yaml,env.example,setup.sh} \
+    deploy/backup.sh /opt/deployops/
+<span class="p">$ </span>cd /opt/deployops &amp;&amp; sudo ./setup.sh
+
+<span class="c"># Renseignez DEPLOYOPS_PUBLIC_URL dans .env, puis :</span>
+<span class="p">$ </span>sudo docker compose up -d --wait
+<span class="p">$ </span>sudo docker compose run --rm --no-deps api \
+    deployops-api create-admin --email vous@example.com</code></pre>
+                <p class="term-foot">Guide complet : <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/docker-compose.md">installation Docker Compose</a> · <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/backup.md">sauvegarde et restauration</a></p>
+              </div>
+              <div class="term-panel" id="ip-native" role="tabpanel" aria-labelledby="i-native">
+                <button class="copy" type="button" data-copy hidden><svg width="14" height="14" aria-hidden="true"><use href="#copy" /></svg><span>Copier</span></button>
+<pre><code><span class="c"># PostgreSQL et Redis de la distribution</span>
+<span class="p">$ </span>sudo apt install postgresql redis-server
+
+<span class="c"># Binaires et console web</span>
+<span class="p">$ </span>make build web-build
+<span class="p">$ </span>sudo install -m 0755 bin/deployops-api bin/deployops-worker \
+    /usr/local/bin/
+<span class="p">$ </span>sudo install -d /usr/local/share/deployops
+<span class="p">$ </span>sudo cp -r web/dist /usr/local/share/deployops/web
+
+<span class="c"># Utilisateur, configuration et données : voir le guide, puis :</span>
+<span class="p">$ </span>sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
+<span class="p">$ </span>sudo systemctl daemon-reload
+<span class="p">$ </span>sudo systemctl enable --now \
+    deployops-buildkitd deployops-traefik deployops-api deployops-worker</code></pre>
+                <p class="term-foot">Guide complet : <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/native.md">installation native systemd</a></p>
+              </div>
+              <div class="term-panel" id="ip-tunnel" role="tabpanel" aria-labelledby="i-tunnel">
+                <button class="copy" type="button" data-copy hidden><svg width="14" height="14" aria-hidden="true"><use href="#copy" /></svg><span>Copier</span></button>
+<pre><code><span class="c"># /opt/deployops/.env : aucun port ouvert sur la box</span>
+DEPLOYOPS_PUBLIC_URL=https://deploy.mondomaine.fr
+DEPLOYOPS_TRAEFIK_CONSOLE_ROUTE=true
+DEPLOYOPS_EXPOSURE=cloudflare-tunnel
+DEPLOYOPS_PUBLIC_IPV4=
+DEPLOYOPS_PUBLIC_IPV6=
+CLOUDFLARE_TUNNEL_TOKEN=&lt;jeton du tunnel&gt;
+COMPOSE_PROFILES=tunnel
+
+<span class="c"># Puis, comme pour Docker Compose :</span>
+<span class="p">$ </span>sudo docker compose up -d --wait
+<span class="p">$ </span>sudo docker compose logs cloudflared</code></pre>
+                <p class="term-foot">Guide complet : <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/homelab-cloudflare-tunnel.md">homelab derrière Cloudflare Tunnel</a></p>
+              </div>
+            </div>
+
+            <div>
+              <ol class="how">
+                <li>
+                  <h3>Installez la plateforme</h3>
+                  <p>PostgreSQL, Redis, BuildKit, Traefik, l'API et le Worker démarrent ensemble ; les migrations passent d'abord.</p>
+                </li>
+                <li>
+                  <h3>Connectez votre dépôt</h3>
+                  <p>Un jeton GitHub ou GitLab, une application, ses environnements et ses variables.</p>
+                </li>
+                <li>
+                  <h3>Poussez votre code</h3>
+                  <p>Le webhook déclenche le pipeline ; l'application répond sous votre domaine, en HTTPS.</p>
+                </li>
+              </ol>
+              <p class="req">
+                Prérequis : Linux x86_64 ou arm64, 2 vCPU et 4 Go de RAM (8 Go conseillés), Docker Engine 25+ avec
+                Compose v2, un nom de domaine.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="final" aria-labelledby="cta-titre">
+        <div class="wrap">
+          <div class="final-box">
+            <h2 id="cta-titre">Vos déploiements méritent mieux qu'un script SSH.</h2>
+            <p>Auto-hébergé, sans abonnement, et le code est public.</p>
+            <div class="actions">
+              <a class="btn btn-primary btn-lg" href="#installation">Installer DeployOps</a>
+              <a class="btn btn-ghost btn-lg" href="https://github.com/alexandrebouttierdev/deployops">
+                <svg width="18" height="18" aria-hidden="true"><use href="#github" /></svg>
+                Voir le dépôt
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="foot">
+          <div class="foot-about">
+            <a class="brand" href="#top">
+              <svg width="24" height="24" aria-hidden="true"><use href="#mark" /></svg>
+              DeployOps
+            </a>
+            <p>Plateforme auto-hébergée de déploiement : du commit au conteneur, sur votre propre serveur Docker.</p>
+          </div>
+          <nav aria-label="Pied de page">
+            <div>
+              <b>Produit</b>
+              <a href="#pipeline">Pipeline</a>
+              <a href="#fonctionnalites">Fonctionnalités</a>
+              <a href="#securite">Sécurité</a>
+              <a href="#installation">Installation</a>
+            </div>
+            <div>
+              <b>Documentation</b>
+              <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/specification/specification-technique.md">Spécification</a>
+              <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/architecture/overview.md">Architecture</a>
+              <a href="https://github.com/alexandrebouttierdev/deployops/tree/dev/docs/decisions">Décisions (ADR)</a>
+              <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/api/openapi.yaml">Contrat OpenAPI</a>
+            </div>
+            <div>
+              <b>Projet</b>
+              <a href="https://github.com/alexandrebouttierdev/deployops">GitHub</a>
+              <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/development/roadmap.md">Roadmap</a>
+              <a href="https://github.com/alexandrebouttierdev/deployops/issues">Signaler un problème</a>
+            </div>
+          </nav>
+        </div>
+        <div class="credits">
+          <span>Conçu et développé par <a href="https://www.alexandrebouttier.fr" rel="author">Alexandre Bouttier</a></span>
+          <span>Les noms des technologies citées sont des marques de leurs propriétaires.</span>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      (() => {
+        document.documentElement.classList.add("js");
+
+        // Onglets accessibles : sans script, tous les panneaux restent visibles.
+        const tablist = (list) => {
+          const tabs = [...list.querySelectorAll('[role="tab"]')];
+          const select = (tab, focus) => {
+            tabs.forEach((other) => {
+              const on = other === tab;
+              other.setAttribute("aria-selected", String(on));
+              other.tabIndex = on ? 0 : -1;
+              document.getElementById(other.getAttribute("aria-controls")).hidden = !on;
+            });
+            if (focus) tab.focus();
+            tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+          };
+          tabs.forEach((tab, index) => {
+            tab.addEventListener("click", () => select(tab));
+            tab.addEventListener("keydown", (event) => {
+              const keys = { ArrowRight: 1, ArrowLeft: tabs.length - 1 };
+              if (event.key in keys) {
+                event.preventDefault();
+                select(tabs[(index + keys[event.key]) % tabs.length], true);
+              } else if (event.key === "Home" || event.key === "End") {
+                event.preventDefault();
+                select(tabs[event.key === "Home" ? 0 : tabs.length - 1], true);
+              }
+            });
+          });
+          list.hidden = false;
+          tabs.forEach((tab) => {
+            if (tab.getAttribute("aria-selected") !== "true") {
+              document.getElementById(tab.getAttribute("aria-controls")).hidden = true;
+            }
+          });
+        };
+        document.querySelectorAll('[role="tablist"]').forEach(tablist);
+
+        // Copie des commandes, sans les invites ni les commentaires.
+        document.querySelectorAll("[data-copy]").forEach((button) => {
+          if (!navigator.clipboard) return;
+          button.hidden = false;
+          const label = button.querySelector("span");
+          button.addEventListener("click", async () => {
+            const code = button.parentElement.querySelector("code").cloneNode(true);
+            code.querySelectorAll(".p, .c").forEach((el) => el.remove());
+            const text = code.textContent.replace(/^\s*\n/gm, "").trim() + "\n";
+            try {
+              await navigator.clipboard.writeText(text);
+              label.textContent = "Copié";
+            } catch {
+              label.textContent = "Échec";
+            }
+            setTimeout(() => (label.textContent = "Copier"), 1800);
+          });
+        });
+
+        // Bordure de l'en-tête après défilement.
+        const top = document.querySelector(".top");
+        const onScroll = () => top.classList.toggle("scrolled", window.scrollY > 8);
+        onScroll();
+        window.addEventListener("scroll", onScroll, { passive: true });
+      })();
+    </script>
+  </body>
+</html>
