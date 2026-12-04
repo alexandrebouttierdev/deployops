@@ -94,8 +94,19 @@ Détails : [vue d'ensemble](docs/architecture/overview.md) ·
 
 ## Installation
 
-Sur un serveur : [Docker Compose](docs/installation/docker-compose.md)
-(recommandé) ou [systemd natif](docs/installation/native.md), puis
+Sur un serveur Linux, une commande installe DeployOps, et la même le met à
+jour :
+
+```bash
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash                       # Docker Compose (recommandé)
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --mode native   # services systemd natifs
+```
+
+Le script pose les questions nécessaires (adresse de la console, IP publique,
+administrateur), construit l'image sur le serveur à partir du code source et
+démarre tout ([options et détails](docs/installation/README.md#installation-en-une-commande)).
+Pour une installation manuelle : [Docker Compose](docs/installation/docker-compose.md)
+ou [systemd natif](docs/installation/native.md), puis
 [sauvegardes](docs/installation/backup.md). La section suivante concerne le
 développement.
 

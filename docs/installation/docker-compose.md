@@ -1,5 +1,10 @@
 # Installation Docker Compose
 
+> [!TIP]
+> `curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash` fait tout ce qui suit
+> ([installation en une commande](README.md#installation-en-une-commande)).
+> Ce guide détaille l'installation manuelle.
+
 Tout DeployOps tourne dans le projet Compose `deployops`
 ([deploy/compose/compose.yaml](../../deploy/compose/compose.yaml)). Les
 prérequis sont dans [README.md](README.md). À domicile, sans port ouvert :

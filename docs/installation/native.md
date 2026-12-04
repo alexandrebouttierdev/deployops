@@ -1,5 +1,10 @@
 # Installation native (systemd)
 
+> [!TIP]
+> `curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --mode native` fait
+> tout ce qui suit ([installation en une commande](README.md#installation-en-une-commande)).
+> Ce guide détaille l'installation manuelle.
+
 L'API et le Worker tournent en services systemd ; PostgreSQL et Redis
 viennent de la distribution ; Traefik et BuildKit restent des conteneurs
 Docker pilotés par systemd ([ADR-014](../decisions/ADR-014-distribution.md)).
