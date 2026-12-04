@@ -179,7 +179,7 @@ image: ## Construit l'image de livraison (API, Worker, interface web)
 
 image-lint: ## hadolint (Dockerfile), shellcheck (scripts d'installation et de test), validation du Compose
 	$(DOCKER) run --rm -i $(HADOLINT_IMAGE) < Dockerfile
-	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/native-install.sh /mnt/scripts/test/browser-e2e-server.sh /mnt/install.sh /mnt/scripts/test/installer.sh
+	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/native-install.sh /mnt/scripts/test/browser-e2e-server.sh /mnt/install.sh /mnt/uninstall.sh /mnt/scripts/test/installer.sh
 	mkdir -p var/compose-lint && cp deploy/compose/* var/compose-lint/ && cp deploy/compose/env.example var/compose-lint/.env
 	POSTGRES_PASSWORD=lint DEPLOYOPS_REDIS_PASSWORD=lint DOCKER_GID=0 $(DOCKER) compose --project-directory var/compose-lint config -q
 
@@ -193,7 +193,7 @@ test-install: ## Installation Docker Compose de bout en bout avec $(IMAGE) (sauv
 test-native: ## Installation native systemd de bout en bout (MACHINE JETABLE : root, paquets, /etc, ports 80/443)
 	sudo DEPLOYOPS_NATIVE_TEST=1 DEPLOYOPS_IMAGE=$(IMAGE) ./scripts/test/native-install.sh
 
-test-installer: ## Script install.sh de bout en bout, mode=compose|native (MACHINE JETABLE : installe DeployOps pour de bon)
+test-installer: ## Scripts install.sh et uninstall.sh de bout en bout, mode=compose|native (MACHINE JETABLE : installe DeployOps pour de bon)
 	sudo DEPLOYOPS_INSTALLER_TEST=1 DEPLOYOPS_IMAGE=$(INSTALLER_IMAGE) ./scripts/test/installer.sh $(mode)
 
 ## ---------------------------------------------------------------- Contrat API

@@ -2,7 +2,7 @@ name: Pages
 
 # Publishes the presentation site in site/ to GitHub Pages, on pushes to dev
 # (the default branch) that change it, and on demand. The site is static: no
-# build step, the folder is published as it is, with install.sh beside it. GitHub Pages must use
+# build step, the folder is published as it is, with install.sh and uninstall.sh beside it. GitHub Pages must use
 # "GitHub Actions" as its source (Settings › Pages).
 on:
   push:
@@ -10,6 +10,7 @@ on:
     paths:
       - "site/**"
       - "install.sh"
+      - "uninstall.sh"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -34,10 +35,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Le script d'installation est servi par le site :
-      # https://alexandrebouttierdev.github.io/deployops/install.sh
-      - name: Script d'installation
-        run: install -m 0644 install.sh site/install.sh
+      # Les scripts d'installation et de désinstallation sont servis par le site :
+      # https://alexandrebouttierdev.github.io/deployops/install.sh (et uninstall.sh)
+      - name: Scripts d'installation et de désinstallation
+        run: install -m 0644 install.sh uninstall.sh site/
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

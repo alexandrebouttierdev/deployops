@@ -106,6 +106,10 @@ sudo systemctl restart deployops-api deployops-worker
 
 ## Désinstallation
 
+`curl -fsSL https://alexandrebouttierdev.github.io/deployops/uninstall.sh | sudo bash` fait ce qui suit
+(`--purge` pour tout supprimer, voir
+[désinstallation](README.md#désinstallation)). À la main :
+
 ```sh
 sudo DEPLOYOPS_MODE=native deployops-backup backup /root
 sudo systemctl disable --now deployops-worker deployops-api deployops-traefik deployops-buildkitd

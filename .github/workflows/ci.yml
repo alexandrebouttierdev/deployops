@@ -273,7 +273,7 @@ jobs:
 
       # Le runner est une VM jetable : install.sh y installe DeployOps pour de
       # bon (/opt/deployops, ports 80/443), avec l'image construite plus haut.
-      - name: Script d'installation (Compose), puis mise à jour
+      - name: "Script d'installation (Compose) : mise à jour, désinstallation, purge"
         run: make test-installer mode=compose INSTALLER_IMAGE=deployops:local
 
   native:
@@ -310,7 +310,7 @@ jobs:
       # noms utilisateur pour BuildKit, image construite depuis les sources,
       # utilisateur, unités systemd, administrateur ; puis il est relancé
       # (mise à jour).
-      - name: Installation native par install.sh, puis mise à jour
+      - name: "Installation native par install.sh : mise à jour, désinstallation, purge"
         run: make test-installer mode=native
 
   openapi:
