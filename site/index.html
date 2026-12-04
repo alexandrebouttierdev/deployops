@@ -1774,8 +1774,8 @@
         <div class="wrap">
           <div class="section-head">
             <span class="kicker">Installation</span>
-            <h2 id="installation-titre">En service en quelques minutes.</h2>
-            <p>Docker Compose pour tout conteneuriser, ou des services systemd natifs. Les deux sont testés en CI.</p>
+            <h2 id="installation-titre">Une commande, et c'est en service.</h2>
+            <p>Le même script installe et met à jour DeployOps, en Docker Compose ou en services systemd natifs. Les deux modes sont testés en CI.</p>
           </div>
           <div class="install">
             <div class="term">
@@ -1786,64 +1786,46 @@
               </div>
               <div class="term-panel" id="ip-compose" role="tabpanel" aria-labelledby="i-compose">
                 <button class="copy" type="button" data-copy hidden><svg width="14" height="14" aria-hidden="true"><use href="#copy" /></svg><span>Copier</span></button>
-<pre><code><span class="c"># Image depuis le dépôt</span>
-<span class="p">$ </span>git clone https://github.com/alexandrebouttierdev/deployops.git
-<span class="p">$ </span>cd deployops &amp;&amp; make image
+<pre><code><span class="c"># Docker Compose : tout est conteneurisé (recommandé)</span>
+<span class="p">$ </span>curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh \
+    | sudo bash
 
-<span class="c"># Répertoire d'installation, .env et clé de chiffrement générés</span>
-<span class="p">$ </span>sudo install -d -m 0750 /opt/deployops
-<span class="p">$ </span>sudo cp deploy/compose/{compose.yaml,traefik.yaml,env.example,setup.sh} \
-    deploy/backup.sh /opt/deployops/
-<span class="p">$ </span>cd /opt/deployops &amp;&amp; sudo ./setup.sh
+<span class="c"># Il demande l'adresse de la console, l'IP publique et votre e-mail,</span>
+<span class="c"># vérifie Docker (et propose de l'installer), construit l'image,</span>
+<span class="c"># génère les secrets, démarre la plateforme et crée l'administrateur.</span>
 
-<span class="c"># Renseignez DEPLOYOPS_PUBLIC_URL dans .env, puis :</span>
-<span class="p">$ </span>sudo docker compose up -d --wait
-<span class="p">$ </span>sudo docker compose run --rm --no-deps api \
-    deployops-api create-admin --email vous@example.com</code></pre>
-                <p class="term-foot">Guide complet : <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/docker-compose.md">installation Docker Compose</a> · <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/backup.md">sauvegarde et restauration</a></p>
+<span class="c"># Mise à jour : relancez la même commande, sauvegarde comprise.</span></code></pre>
+                <p class="term-foot"><a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/install.sh">Lire le script</a> · <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/docker-compose.md">installation manuelle Docker Compose</a> · <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/backup.md">sauvegarde et restauration</a></p>
               </div>
               <div class="term-panel" id="ip-native" role="tabpanel" aria-labelledby="i-native">
                 <button class="copy" type="button" data-copy hidden><svg width="14" height="14" aria-hidden="true"><use href="#copy" /></svg><span>Copier</span></button>
-<pre><code><span class="c"># PostgreSQL et Redis de la distribution</span>
-<span class="p">$ </span>sudo apt install postgresql redis-server
+<pre><code><span class="c"># API et Worker en services systemd, PostgreSQL et Redis de la distribution</span>
+<span class="p">$ </span>curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh \
+    | sudo bash -s -- --mode native
 
-<span class="c"># Binaires et console web</span>
-<span class="p">$ </span>make build web-build
-<span class="p">$ </span>sudo install -m 0755 bin/deployops-api bin/deployops-worker \
-    /usr/local/bin/
-<span class="p">$ </span>sudo install -d /usr/local/share/deployops
-<span class="p">$ </span>sudo cp -r web/dist /usr/local/share/deployops/web
+<span class="c"># Debian ou Ubuntu. Docker reste requis : Traefik, BuildKit et</span>
+<span class="c"># vos applications tournent en conteneurs.</span>
 
-<span class="c"># Utilisateur, configuration et données : voir le guide, puis :</span>
-<span class="p">$ </span>sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
-<span class="p">$ </span>sudo systemctl daemon-reload
-<span class="p">$ </span>sudo systemctl enable --now \
-    deployops-buildkitd deployops-traefik deployops-api deployops-worker</code></pre>
-                <p class="term-foot">Guide complet : <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/native.md">installation native systemd</a></p>
+<span class="c"># Mise à jour : relancez la même commande, sauvegarde comprise.</span></code></pre>
+                <p class="term-foot"><a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/install.sh">Lire le script</a> · <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/native.md">installation manuelle systemd</a></p>
               </div>
               <div class="term-panel" id="ip-tunnel" role="tabpanel" aria-labelledby="i-tunnel">
                 <button class="copy" type="button" data-copy hidden><svg width="14" height="14" aria-hidden="true"><use href="#copy" /></svg><span>Copier</span></button>
-<pre><code><span class="c"># /opt/deployops/.env : aucun port ouvert sur la box</span>
-DEPLOYOPS_PUBLIC_URL=https://deploy.mondomaine.fr
-DEPLOYOPS_TRAEFIK_CONSOLE_ROUTE=true
-DEPLOYOPS_EXPOSURE=cloudflare-tunnel
-DEPLOYOPS_PUBLIC_IPV4=
-DEPLOYOPS_PUBLIC_IPV6=
-CLOUDFLARE_TUNNEL_TOKEN=&lt;jeton du tunnel&gt;
-COMPOSE_PROFILES=tunnel
+<pre><code><span class="c"># Derrière une box, sans port ouvert : Cloudflare Tunnel</span>
+<span class="p">$ </span>curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh \
+    | sudo bash -s -- --tunnel
 
-<span class="c"># Puis, comme pour Docker Compose :</span>
-<span class="p">$ </span>sudo docker compose up -d --wait
-<span class="p">$ </span>sudo docker compose logs cloudflared</code></pre>
-                <p class="term-foot">Guide complet : <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/homelab-cloudflare-tunnel.md">homelab derrière Cloudflare Tunnel</a></p>
+<span class="c"># Le jeton du tunnel est demandé (Cloudflare Zero Trust → Tunnels).</span>
+<span class="c"># Ajoutez --mode native pour des services systemd.</span></code></pre>
+                <p class="term-foot"><a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/install.sh">Lire le script</a> · <a href="https://github.com/alexandrebouttierdev/deployops/blob/dev/docs/installation/homelab-cloudflare-tunnel.md">homelab derrière Cloudflare Tunnel</a></p>
               </div>
             </div>
 
             <div>
               <ol class="how">
                 <li>
-                  <h3>Installez la plateforme</h3>
-                  <p>PostgreSQL, Redis, BuildKit, Traefik, l'API et le Worker démarrent ensemble ; les migrations passent d'abord.</p>
+                  <h3>Lancez le script</h3>
+                  <p>Il prépare Docker, construit l'image, génère les secrets, démarre la plateforme et crée votre compte administrateur.</p>
                 </li>
                 <li>
                   <h3>Connectez votre dépôt</h3>
@@ -1855,8 +1837,8 @@ COMPOSE_PROFILES=tunnel
                 </li>
               </ol>
               <p class="req">
-                Prérequis : Linux x86_64 ou arm64, 2 vCPU et 4 Go de RAM (8 Go conseillés), Docker Engine 25+ avec
-                Compose v2, un nom de domaine.
+                Prérequis : Linux x86_64 ou arm64, 2 vCPU et 4 Go de RAM (8 Go conseillés), un nom de domaine. Docker Engine 25+
+                avec Compose v2, que le script propose d'installer sur Debian et Ubuntu.
               </p>
             </div>
           </div>

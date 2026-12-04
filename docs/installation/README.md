@@ -10,6 +10,52 @@ DeployOps s'installe sur un serveur Linux unique, de deux façons
 
 Dans les deux cas : [sauvegarde et restauration](backup.md).
 
+## Installation en une commande
+
+Le script [`install.sh`](../../install.sh) déroule l'un ou l'autre guide :
+
+```sh
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash                       # Docker Compose
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --mode native   # systemd natif
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --tunnel        # homelab, Cloudflare Tunnel
+```
+
+Il demande l'adresse de la console, l'adresse IP publique (ou le jeton du
+tunnel) et l'e-mail de l'administrateur, puis :
+
+1. vérifie Docker Engine 25+, Compose v2 et buildx, et propose d'installer
+   Docker depuis son dépôt officiel s'il manque (Debian, Ubuntu) ;
+2. autorise les espaces de noms utilisateur si la distribution les restreint
+   (BuildKit rootless, voir les prérequis) ;
+3. télécharge le code de la dernière release (sinon de la branche `dev`) à un
+   **commit exact**, et construit l'image sur le serveur ;
+4. installe la configuration, génère les secrets et la clé de chiffrement,
+   démarre les services et crée l'administrateur (mot de passe saisi sans
+   écho).
+
+**Mise à jour : relancez la même commande.** Le script reconnaît
+l'installation existante et son mode, fait une sauvegarde, puis met à jour
+sans toucher à la configuration ni aux secrets. Changer de mode n'est pas pris
+en charge.
+
+Sans question (automatisation) :
+
+```sh
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo DEPLOYOPS_ADMIN_PASSWORD='…' bash -s -- \
+  --url https://deploy.example.com --ipv4 203.0.113.10 \
+  --admin-email vous@example.com --install-docker --yes
+```
+
+`--help` liste les options : `--version` (release, branche ou commit),
+`--acme-email`, `--acme-ca` (staging de Let's Encrypt pour un essai),
+`--image` et `--source` (image et code déjà présents sur le serveur). Le jeton
+d'un tunnel se passe par `DEPLOYOPS_TUNNEL_TOKEN`, jamais en argument (visible
+par les autres utilisateurs dans la liste des processus).
+
+Le script est testé en CI dans les deux modes, sur une VM vierge : installation
+sans question, console via Traefik, connexion de l'administrateur créé, puis
+mise à jour (sauvegarde, configuration et données conservées).
+
 **À domicile (homelab), sans port ouvert sur la box** : DeployOps peut être
 exposé par Cloudflare Tunnel, qui assure aussi HTTPS. Voir
 [homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md)

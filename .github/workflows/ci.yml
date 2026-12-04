@@ -271,6 +271,11 @@ jobs:
       - name: Installation, sauvegarde et restauration
         run: make test-install
 
+      # Le runner est une VM jetable : install.sh y installe DeployOps pour de
+      # bon (/opt/deployops, ports 80/443), avec l'image construite plus haut.
+      - name: Script d'installation (Compose), puis mise à jour
+        run: make test-installer mode=compose INSTALLER_IMAGE=deployops:local
+
   native:
     name: Installation native (systemd)
     runs-on: ubuntu-24.04
@@ -291,6 +296,22 @@ jobs:
       # guide (paquets, utilisateur, unités systemd, ports 80/443).
       - name: Installation, console, sauvegarde, mise à jour, redémarrage
         run: make test-native
+
+  installer-native:
+    name: Script d'installation (natif)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sur la VM jetable du runner, install.sh fait tout : paquets, espaces de
+      # noms utilisateur pour BuildKit, image construite depuis les sources,
+      # utilisateur, unités systemd, administrateur ; puis il est relancé
+      # (mise à jour).
+      - name: Installation native par install.sh, puis mise à jour
+        run: make test-installer mode=native
 
   openapi:
     name: Contrat OpenAPI

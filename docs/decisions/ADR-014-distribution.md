@@ -144,6 +144,44 @@ datées dans `.trivyignore`), puis `make test-install` : installation Compose
 complète, console via Traefik, création de l'administrateur, connexion,
 sauvegarde, perte simulée, restauration, refus d'une mauvaise clé.
 
+### Script d'installation (`install.sh`)
+
+`install.sh`, à la racine du dépôt et servi par le site
+(`https://alexandrebouttierdev.github.io/deployops/install.sh`), automatise les deux guides
+pour qu'une installation tienne en une commande, comme celle de MonoOps.
+
+- **Aucune image publiée pour l'instant** : le script télécharge le code de la
+  dernière release (à défaut, de la branche `dev`) **épinglé à un commit**
+  résolu par l'API GitHub, et construit l'image sur le serveur
+  (`deployops:<release>` ou `deployops:dev-<commit>`). Une archive dont un
+  chemin est absolu ou remonte hors du répertoire est refusée. `--image`
+  accepte une image déjà présente.
+- **Une installation existante est mise à jour**, dans son mode : sauvegarde
+  d'abord (une sauvegarde en échec annule la mise à jour), fichiers et unités
+  remplacés, configuration et secrets conservés (seule `DEPLOYOPS_IMAGE`
+  change en Compose). Changer de mode est refusé.
+- **Lu depuis un tube** (`curl | bash`) : tout le travail est dans une fonction
+  appelée à la dernière ligne, le script est donc entièrement chargé avant de
+  s'exécuter ; les réponses sont lues sur `/dev/tty`, jamais sur l'entrée
+  standard. Sans terminal, ou avec `--yes`, aucune question n'est posée.
+- **Secrets** : les mots de passe et la clé sont générés sur le serveur et
+  n'apparaissent que dans les fichiers de configuration (0600, root) ; le mot
+  de passe de l'administrateur est saisi sans écho par `create-admin`, ou lu
+  dans `DEPLOYOPS_ADMIN_PASSWORD`, et le jeton du tunnel dans
+  `DEPLOYOPS_TUNNEL_TOKEN` : jamais en argument, visible dans la liste des
+  processus.
+- **Prérequis système** : Docker Engine est installé depuis le dépôt officiel
+  de Docker sur demande (`--install-docker` ou confirmation) ; les espaces de
+  noms utilisateur sont autorisés par `/etc/sysctl.d/60-deployops-userns.conf`
+  si la distribution les restreint (BuildKit rootless).
+
+`make test-installer mode=compose|native` (CI : job « Livraison » pour Compose,
+avec l'image déjà construite ; job « Script d'installation (natif) », qui
+construit l'image depuis les sources) lance le script comme `curl | bash`,
+sans question, puis vérifie console, connexion de l'administrateur créé,
+droits des fichiers, absence de la clé et du mot de passe dans la sortie, et
+une mise à jour (sauvegarde, configuration et données intactes).
+
 ## Conséquences
 
 - Une installation tient dans un répertoire (`/opt/deployops`) et un
