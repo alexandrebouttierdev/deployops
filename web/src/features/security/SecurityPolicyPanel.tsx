@@ -126,7 +126,7 @@ function PolicyForm({
     <form noValidate onSubmit={(e) => void submit(e)} className="space-y-5">
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
         <ShieldCheck aria-hidden="true" className="size-4" />
-        Appliquée à chaque build, avant le déploiement ; chaque déploiement garde la politique utilisée.
+        Appliquée à chaque build, avant le déploiement ; chaque déploiement garde la politique utilisée.{" "}
         {isDefault ? <Badge tone="neutral">Politique par défaut</Badge> : updatedAt && <>Modifiée le {formatDateTime(updatedAt)}.</>}
       </p>
       {formError && <Alert>{formError}</Alert>}
