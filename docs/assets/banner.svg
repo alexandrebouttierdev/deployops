@@ -15,13 +15,20 @@
 
   <rect width="1280" height="360" rx="18" fill="#15232A"/>
 
-  <!-- Marque : rail à deux arrêts -->
-  <g transform="translate(80 70)">
-    <rect width="60" height="60" rx="13" fill="#1F3139"/>
-    <path d="M17 15v30" stroke="#5FA8A3" stroke-width="4.5" stroke-linecap="round"/>
-    <circle cx="17" cy="19" r="4.6" fill="#E6ECEA"/>
-    <circle cx="17" cy="41" r="4.6" fill="#E6ECEA"/>
-    <path d="M28 22.5h15M28 37.5h9.5" stroke="#E6ECEA" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- Marque : un D dont le fût est le rail à deux arrêts, et le triangle « déployer » -->
+  <defs>
+    <linearGradient id="mark-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#11908A"/>
+      <stop offset="1" stop-color="#0A5E5A"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(80 70) scale(0.9375)">
+    <rect width="64" height="64" rx="15" fill="url(#mark-tile)"/>
+    <path d="M19.5 16.5h11a15.5 15.5 0 0 1 0 31h-11" fill="none" stroke="#F2F6F5" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M19.5 16.5v31" stroke="#8FD0CA" stroke-width="3"/>
+    <circle cx="19.5" cy="16.5" r="4.6" fill="#F2F6F5"/>
+    <circle cx="19.5" cy="47.5" r="4.6" fill="#F2F6F5"/>
+    <path d="M28 25.5 38 32 28 38.5Z" fill="#BFE3DF" stroke="#BFE3DF" stroke-width="3" stroke-linejoin="round"/>
   </g>
   <text x="160" y="116" class="name">DeployOps</text>
   <text x="80" y="180" class="tagline">Plateforme self-hosted de déploiement : du commit au conteneur,</text>
