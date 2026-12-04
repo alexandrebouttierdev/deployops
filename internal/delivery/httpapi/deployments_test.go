@@ -56,6 +56,10 @@ func (s *stubDeployments) List(_ context.Context, _ authz.Principal, f deploymen
 	s.lastFilter = f
 	return deployment.List{Items: []deployment.Deployment{s.dep(deployment.Succeeded)}, Total: 1}, nil
 }
+func (s *stubDeployments) Recent(_ context.Context, _ authz.Principal, f deployment.Filter) (deployment.RecentList, error) {
+	s.lastFilter = f
+	return deployment.RecentList{Items: []deployment.Recent{{Deployment: s.dep(deployment.Failed), ApplicationName: "Boutique", ApplicationSlug: "boutique"}}, Total: 1}, nil
+}
 func (s *stubDeployments) Logs(_ context.Context, _ authz.Principal, _ uuid.UUID, after int64, limit int) ([]deployment.LogLine, error) {
 	s.lastAfter, s.lastLimit = after, limit
 	return []deployment.LogLine{{Seq: after + 1, Step: deployment.StepBuild, Stream: "stdout", Line: "#1 DONE", CreatedAt: testNow}}, nil
@@ -83,6 +87,19 @@ func TestDeploymentRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK || stub.lastFilter.Environment != "staging" || stub.lastFilter.Page != 2 || stub.lastFilter.PerPage != deployment.DefaultPerPage ||
 		!strings.Contains(rec.Body.String(), `"total":1`) {
 		t.Fatalf("list = %d %s, filter %+v", rec.Code, rec.Body.String(), stub.lastFilter)
+	}
+
+	rec = send(h, authed(req{method: "GET", path: "/api/v1/deployments?environment=production&per_page=8"}, ck))
+	if rec.Code != http.StatusOK || stub.lastFilter.Environment != "production" || stub.lastFilter.Page != 1 || stub.lastFilter.PerPage != 8 ||
+		!strings.Contains(rec.Body.String(), `"application_name":"Boutique","application_slug":"boutique"`) ||
+		!strings.Contains(rec.Body.String(), `"status":"failed"`) || strings.Contains(rec.Body.String(), "compose_file") {
+		t.Fatalf("recent = %d %s, filter %+v", rec.Code, rec.Body.String(), stub.lastFilter)
+	}
+	if rec := send(h, authed(req{method: "GET", path: "/api/v1/deployments?per_page=500"}, ck)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("recent per_page=500 = %d", rec.Code)
+	}
+	if rec := send(h, req{method: "GET", path: "/api/v1/deployments"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous recent = %d", rec.Code)
 	}
 
 	rec = send(h, authed(req{method: "GET", path: "/api/v1/deployments/" + depID.String()}, ck))

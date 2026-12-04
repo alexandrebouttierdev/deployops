@@ -207,6 +207,19 @@ func (s *Service) List(ctx context.Context, p authz.Principal, f deployment.Filt
 	return s.store.List(ctx, f.Normalize())
 }
 
+// Recent returns a page of the history of the whole instance, most recent
+// first, across applications (dashboard). f.ApplicationID is ignored.
+func (s *Service) Recent(ctx context.Context, p authz.Principal, f deployment.Filter) (deployment.RecentList, error) {
+	if err := authz.Require(p, authz.DeploymentsRead); err != nil {
+		return deployment.RecentList{}, err
+	}
+	if f.Environment != "" && !f.Environment.Valid() {
+		return deployment.RecentList{}, apperror.New(apperror.KindValidation, "Environnement inconnu.",
+			apperror.Detail{Field: "environment", Message: "Valeurs possibles : development, staging, production."})
+	}
+	return s.store.ListRecent(ctx, f.Normalize())
+}
+
 // MaxLogPage bounds one page of logs.
 const MaxLogPage = 2000
 

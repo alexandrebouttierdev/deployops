@@ -108,6 +108,33 @@ func (r *Deployments) List(ctx context.Context, f deployment.Filter) (deployment
 	return out, nil
 }
 
+// ListRecent returns a page of the history of the whole instance, across
+// applications, with the name of each application. f.ApplicationID is ignored.
+func (r *Deployments) ListRecent(ctx context.Context, f deployment.Filter) (deployment.RecentList, error) {
+	total, err := r.q.CountRecentDeployments(ctx, string(f.Environment))
+	if err != nil {
+		return deployment.RecentList{}, fmt.Errorf("count recent deployments: %w", err)
+	}
+	rows, err := r.q.ListRecentDeployments(ctx, sqlcgen.ListRecentDeploymentsParams{
+		Environment: string(f.Environment), PageLimit: int32(f.PerPage), PageOffset: int32((f.Page - 1) * f.PerPage),
+	})
+	if err != nil {
+		return deployment.RecentList{}, fmt.Errorf("list recent deployments: %w", err)
+	}
+	ds := make([]deployment.Deployment, 0, len(rows))
+	for _, row := range rows {
+		ds = append(ds, toDeployment(row.Deployment))
+	}
+	if err := r.attachSteps(ctx, ds); err != nil {
+		return deployment.RecentList{}, err
+	}
+	out := deployment.RecentList{Items: make([]deployment.Recent, 0, len(rows)), Total: int(total)}
+	for i, row := range rows {
+		out.Items = append(out.Items, deployment.Recent{Deployment: ds[i], ApplicationName: row.ApplicationName, ApplicationSlug: row.ApplicationSlug})
+	}
+	return out, nil
+}
+
 // Transition moves a deployment from → to, only if it is still in from.
 func (r *Deployments) Transition(ctx context.Context, id uuid.UUID, from, to deployment.Status, errorSummary string, at time.Time) error {
 	if err := deployment.CheckTransition(from, to); err != nil {

@@ -81,6 +81,19 @@ func (m *memStore) List(_ context.Context, f deployment.Filter) (deployment.List
 	return out, nil
 }
 
+func (m *memStore) ListRecent(_ context.Context, f deployment.Filter) (deployment.RecentList, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out deployment.RecentList
+	for _, d := range m.deps {
+		if f.Environment == "" || d.Environment == f.Environment {
+			out.Items = append(out.Items, deployment.Recent{Deployment: *d})
+		}
+	}
+	out.Total = len(out.Items)
+	return out, nil
+}
+
 func (m *memStore) Transition(_ context.Context, id uuid.UUID, from, to deployment.Status, summary string, at time.Time) error {
 	if err := deployment.CheckTransition(from, to); err != nil {
 		return err

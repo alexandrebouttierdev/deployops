@@ -259,6 +259,20 @@ type List struct {
 	Total int
 }
 
+// Recent is a deployment with the name of its application: the history of
+// the whole instance, across applications (dashboard).
+type Recent struct {
+	Deployment
+	ApplicationName string
+	ApplicationSlug string
+}
+
+// RecentList is one page of the history of the whole instance.
+type RecentList struct {
+	Items []Recent
+	Total int
+}
+
 // LogLine is one line of deployment output.
 type LogLine struct {
 	Seq       int64

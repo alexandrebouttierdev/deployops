@@ -47,6 +47,18 @@ func (q *Queries) CountDeployments(ctx context.Context, arg CountDeploymentsPara
 	return count, err
 }
 
+const countRecentDeployments = `-- name: CountRecentDeployments :one
+SELECT count(*) FROM deployments
+WHERE $1::text = '' OR environment = $1::text
+`
+
+func (q *Queries) CountRecentDeployments(ctx context.Context, environment string) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecentDeployments, environment)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteLogsBefore = `-- name: DeleteLogsBefore :execrows
 DELETE FROM deployment_logs WHERE created_at < $1::timestamptz
 `
@@ -412,6 +424,76 @@ func (q *Queries) ListQueuedDeploymentsBefore(ctx context.Context, before time.T
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentDeployments = `-- name: ListRecentDeployments :many
+SELECT d.id, d.application_id, d.environment, d.status, d.trigger, d.triggered_by, d.webhook_delivery_id, d.source_deployment_id, d.branch, d.commit_sha, d.commit_message, d.image_ref, d.image_digest, d.config, d.compose_file, d.error_summary, d.queued_at, d.started_at, d.finished_at, d.cancel_requested_at, d.updated_at, d.gate_status, d.gate_summary, d.security_policy, d.sbom_path, a.name AS application_name, a.slug AS application_slug
+FROM deployments d
+JOIN applications a ON a.id = d.application_id
+WHERE $1::text = '' OR d.environment = $1::text
+ORDER BY d.queued_at DESC, d.id
+LIMIT $3 OFFSET $2
+`
+
+type ListRecentDeploymentsParams struct {
+	Environment string
+	PageOffset  int32
+	PageLimit   int32
+}
+
+type ListRecentDeploymentsRow struct {
+	Deployment      Deployment
+	ApplicationName string
+	ApplicationSlug string
+}
+
+// Historique de toute l'instance, toutes applications (tableau de bord).
+func (q *Queries) ListRecentDeployments(ctx context.Context, arg ListRecentDeploymentsParams) ([]ListRecentDeploymentsRow, error) {
+	rows, err := q.db.Query(ctx, listRecentDeployments, arg.Environment, arg.PageOffset, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentDeploymentsRow{}
+	for rows.Next() {
+		var i ListRecentDeploymentsRow
+		if err := rows.Scan(
+			&i.Deployment.ID,
+			&i.Deployment.ApplicationID,
+			&i.Deployment.Environment,
+			&i.Deployment.Status,
+			&i.Deployment.Trigger,
+			&i.Deployment.TriggeredBy,
+			&i.Deployment.WebhookDeliveryID,
+			&i.Deployment.SourceDeploymentID,
+			&i.Deployment.Branch,
+			&i.Deployment.CommitSha,
+			&i.Deployment.CommitMessage,
+			&i.Deployment.ImageRef,
+			&i.Deployment.ImageDigest,
+			&i.Deployment.Config,
+			&i.Deployment.ComposeFile,
+			&i.Deployment.ErrorSummary,
+			&i.Deployment.QueuedAt,
+			&i.Deployment.StartedAt,
+			&i.Deployment.FinishedAt,
+			&i.Deployment.CancelRequestedAt,
+			&i.Deployment.UpdatedAt,
+			&i.Deployment.GateStatus,
+			&i.Deployment.GateSummary,
+			&i.Deployment.SecurityPolicy,
+			&i.Deployment.SbomPath,
+			&i.ApplicationName,
+			&i.ApplicationSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

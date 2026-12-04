@@ -1172,6 +1172,53 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/deployments:
+    get:
+      tags: [deployments]
+      operationId: listRecentDeployments
+      summary: Derniers déploiements de l'instance
+      description: >-
+        Permission `deployments:read`. Historique de toutes les applications,
+        du plus récent au plus ancien, avec le nom de chaque application
+        (tableau de bord).
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            $ref: "#/components/schemas/EnvironmentName"
+        - $ref: "#/components/parameters/Page"
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Une page de déploiements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, per_page, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RecentDeployment"
+                  page:
+                    type: integer
+                  per_page:
+                    type: integer
+                  total:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/deployments/{id}:
     parameters:
       - $ref: "#/components/parameters/ResourceID"
@@ -2639,6 +2686,17 @@ components:
           format: date-time
         error_summary:
           type: string
+    RecentDeployment:
+      description: Un déploiement de l'historique de l'instance, avec son application.
+      allOf:
+        - $ref: "#/components/schemas/Deployment"
+        - type: object
+          required: [application_name, application_slug]
+          properties:
+            application_name:
+              type: string
+            application_slug:
+              type: string
     Deployment:
       type: object
       required: [id, application_id, environment, status, trigger, triggered_by, source_deployment_id, branch, commit_sha, commit_message, image_ref, image_digest, error_summary, steps, queued_at, started_at, finished_at, cancel_requested, security_gate, has_sbom]
