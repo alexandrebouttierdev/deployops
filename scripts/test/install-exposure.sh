@@ -67,7 +67,7 @@ reset() {
   : >"$ASKED"
 }
 # Un jeton présent dans l'environnement ne doit jamais activer le tunnel.
-export DEPLOYOPS_TUNNEL_TOKEN="eyJhIjoiZXhhbXBsZSJ9"
+export DEPLOYOPS_TUNNEL_TOKEN="jeton-de-test"
 
 section "Choix du mode : réseau local par défaut, Cloudflare Tunnel jamais implicite"
 reset
