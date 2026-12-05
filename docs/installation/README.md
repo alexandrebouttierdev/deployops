@@ -10,18 +10,34 @@ DeployOps s'installe sur un serveur Linux unique, de deux façons
 
 Dans les deux cas : [sauvegarde et restauration](backup.md).
 
+Trois expositions, au choix, indépendantes du mode d'installation
+([ADR-016](../decisions/ADR-016-cloudflare-tunnel.md),
+[ADR-017](../decisions/ADR-017-lan-exposure.md)) :
+
+| Exposition | Console | Pour qui | Guide |
+|---|---|---|---|
+| **Réseau local** (`lan`, défaut) | `http://192.168.1.28`, HTTP sans certificat | homelab ou bureau, aucun accès depuis Internet ; ni domaine public, ni compte Cloudflare | [lan.md](lan.md) |
+| **Internet direct** (`direct`) | `https://deploy.example.com`, Let's Encrypt | serveur joignable sur les ports 80 et 443 | ci-dessous |
+| **Cloudflare Tunnel** (`cloudflare-tunnel`) | `https://deploy.example.com`, HTTPS par Cloudflare | accès Internet sans port entrant ; jeton du tunnel | [homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md) |
+
+Cloudflare Tunnel n'est jamais activé sans être choisi.
+
 ## Installation en une commande
 
 Le script [`install.sh`](../../install.sh) déroule l'un ou l'autre guide :
 
 ```sh
-curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash                       # Docker Compose
-curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --mode native   # systemd natif
-curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --tunnel        # homelab, Cloudflare Tunnel
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash                                        # Docker Compose
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --mode native                    # systemd natif
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --exposure direct                # Internet, Let's Encrypt
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo bash -s -- --exposure cloudflare-tunnel     # Internet, Cloudflare Tunnel
 ```
 
-Il demande l'adresse de la console, l'adresse IP publique (ou le jeton du
-tunnel) et l'e-mail de l'administrateur, puis :
+Il demande l'exposition (menu à trois choix, réseau local par défaut), puis
+ce qu'elle seule requiert : en réseau local, l'adresse du serveur et de la
+console ; en direct, l'adresse de la console et l'IP publique ; avec
+Cloudflare Tunnel, l'adresse de la console et le jeton du tunnel. Il demande
+enfin l'e-mail de l'administrateur, puis :
 
 1. vérifie Docker Engine 25+, Compose v2 et buildx, et propose d'installer
    Docker depuis son dépôt officiel s'il manque (Debian, Ubuntu) ;
@@ -34,17 +50,30 @@ tunnel) et l'e-mail de l'administrateur, puis :
    écho).
 
 **Mise à jour : relancez la même commande.** Le script reconnaît
-l'installation existante et son mode, fait une sauvegarde, puis met à jour
-sans toucher à la configuration ni aux secrets. Changer de mode n'est pas pris
-en charge.
+l'installation existante, son mode et son exposition, fait une sauvegarde,
+puis met à jour sans rien redemander ni toucher à la configuration et aux
+secrets. Passer de Compose au natif (ou l'inverse) n'est pas pris en charge.
+
+**Changer d'exposition** : `sudo deployops-reconfigure` (installé avec
+DeployOps ; c'est `install.sh --reconfigure`), avec le menu ou les mêmes
+options (`--exposure`, `--url`, `--ipv4`, jeton dans `DEPLOYOPS_TUNNEL_TOKEN`).
+Données et secrets ne changent pas ; voir [lan.md](lan.md#mises-à-jour-et-changement-de-mode).
 
 Sans question (automatisation) :
 
 ```sh
+# Réseau local
 curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo DEPLOYOPS_ADMIN_PASSWORD='…' bash -s -- \
-  --url https://deploy.example.com --ipv4 203.0.113.10 \
+  --exposure lan --ipv4 192.168.1.28 \
+  --admin-email vous@example.com --install-docker --yes
+# Internet direct
+curl -fsSL https://alexandrebouttierdev.github.io/deployops/install.sh | sudo DEPLOYOPS_ADMIN_PASSWORD='…' bash -s -- \
+  --exposure direct --url https://deploy.example.com --ipv4 203.0.113.10 \
   --admin-email vous@example.com --install-docker --yes
 ```
+
+Sans `--exposure`, une `--url https://…` vaut `--exposure direct` (comme les
+versions précédentes) ; sinon l'exposition est `lan`.
 
 `--help` liste les options : `--version` (release, branche ou commit),
 `--acme-email`, `--acme-ca` (staging de Let's Encrypt pour un essai),
@@ -85,28 +114,28 @@ supprimés.
 
 Les deux scripts sont testés en CI dans les deux modes, sur une VM vierge :
 installation sans question, console via Traefik, connexion de
-l'administrateur créé, mise à jour (sauvegarde, configuration et données
-conservées), désinstallation simple (application déployée et données
+l'administrateur créé, mise à jour (sauvegarde, configuration, exposition et
+données conservées), reconfiguration en réseau local puis retour en direct,
+désinstallation simple (application déployée et données
 intactes), réinstallation sur ces données, puis désinstallation complète
 (sauvegarde finale, plus aucun conteneur, volume, fichier, base ni
-utilisateur).
-
-**À domicile (homelab), sans port ouvert sur la box** : DeployOps peut être
-exposé par Cloudflare Tunnel, qui assure aussi HTTPS. Voir
-[homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md)
-([ADR-016](../decisions/ADR-016-cloudflare-tunnel.md)).
+utilisateur). Les trois expositions sont aussi vérifiées sans root ni démon
+Docker par `make test-install-exposure`.
 
 ## Prérequis communs
 
 - Linux x86_64 ou arm64, 2 vCPU et 4 Go de RAM au minimum (8 Go conseillés :
   le démon de build est limité à 4 Go par défaut).
 - Docker Engine 25 ou plus récent, avec le plugin Compose v2.
-- Ports 80 et 443 ouverts vers Internet ; rien d'autre n'a besoin d'être
-  exposé (l'API écoute en local, la console passe par Traefik). En mode
-  Cloudflare Tunnel, aucun port entrant.
-- Un nom de domaine pour la console (ex. `deploy.example.com`) dont les
-  enregistrements A/AAAA pointent vers le serveur (en mode tunnel : publié
-  dans le tunnel).
+- Exposition `direct` : ports 80 et 443 ouverts vers Internet, et un nom de
+  domaine pour la console (ex. `deploy.example.com`) dont les enregistrements
+  A/AAAA pointent vers le serveur. Rien d'autre n'a besoin d'être exposé
+  (l'API écoute en local, la console passe par Traefik).
+- Exposition `cloudflare-tunnel` : aucun port entrant ; un domaine dont la
+  zone est gérée par Cloudflare, publié dans le tunnel.
+- Exposition `lan` : une adresse IPv4 privée et fixe (réservation DHCP) ; ni
+  domaine public, ni port ouvert vers Internet. Docker Compose 2.24.4 ou plus
+  récent en mode Compose.
 - **Espaces de noms utilisateur non privilégiés** pour BuildKit rootless
   (ADR-008). Sur Ubuntu 23.10 et suivantes :
 
@@ -118,7 +147,8 @@ exposé par Cloudflare Tunnel, qui assure aussi HTTPS. Voir
 ## Après l'installation
 
 1. Ouvrez `https://<console>` : Traefik obtient le certificat de la console
-   au premier accès (TLS-ALPN-01, quelques secondes).
+   au premier accès (TLS-ALPN-01, quelques secondes). En réseau local :
+   `http://192.168.1.28`, sans certificat.
 2. Connectez-vous avec l'administrateur créé pendant l'installation.
 3. **Sauvegardez la clé de chiffrement hors du serveur** (gestionnaire de
    mots de passe) et planifiez les sauvegardes ([backup.md](backup.md)).

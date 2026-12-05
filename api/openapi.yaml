@@ -183,9 +183,11 @@ paths:
       operationId: getPlatform
       summary: Mode d'exposition de l'installation
       description: |
-        Indique comment DeployOps reçoit le trafic public (ADR-016) :
-        `direct` (Traefik sur les ports 80 et 443, certificats Let's Encrypt)
-        ou `cloudflare-tunnel` (Cloudflare termine HTTPS ; les domaines se
+        Indique comment DeployOps reçoit le trafic (ADR-016, ADR-017) :
+        `lan` (réseau local uniquement, HTTP sans certificat public ; les
+        domaines se créent sans certificat ni gestion DNS), `direct`
+        (Traefik sur les ports 80 et 443, certificats Let's Encrypt) ou
+        `cloudflare-tunnel` (Cloudflare termine HTTPS ; les domaines se
         créent sans certificat ni gestion DNS).
       responses:
         "200":
@@ -2350,7 +2352,7 @@ components:
       properties:
         exposure:
           type: string
-          enum: [direct, cloudflare-tunnel]
+          enum: [lan, direct, cloudflare-tunnel]
     CurrentUser:
       type: object
       required: [user, permissions, session]

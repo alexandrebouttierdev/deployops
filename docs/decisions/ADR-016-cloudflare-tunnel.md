@@ -1,6 +1,8 @@
 # ADR-016 — Exposition par Cloudflare Tunnel (homelab)
 
-- **Statut :** Accepté
+- **Statut :** Accepté ; choix du mode dans `install.sh` revu par
+  [ADR-017](ADR-017-lan-exposure.md) (trois modes explicites, réseau local
+  par défaut, tunnel jamais implicite)
 - **Date :** 2026-12-03
 - **Références :** spécification §14, §20 ; [ADR-010](ADR-010-traefik-integration.md),
   [ADR-011](ADR-011-domains-dns-certificates.md), [ADR-014](ADR-014-distribution.md)

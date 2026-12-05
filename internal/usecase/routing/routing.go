@@ -83,6 +83,9 @@ type Service struct {
 	now      func() time.Time
 	// externalHTTPS: Cloudflare Tunnel terminates HTTPS (ADR-016).
 	externalHTTPS bool
+	// plainHTTP: local network only, everything is served over HTTP
+	// (ADR-017).
+	plainHTTP bool
 	// mu serializes projections: they read the database then write files.
 	mu sync.Mutex
 }
@@ -94,12 +97,36 @@ func (s *Service) WithExternalHTTPS() *Service {
 	return s
 }
 
+// WithPlainHTTP projects every route as plain HTTP, redirections
+// included: DeployOps is only reachable from the local network, without
+// any certificate (ADR-017).
+func (s *Service) WithPlainHTTP() *Service {
+	s.plainHTTP = true
+	return s
+}
+
 func (s *Service) site(project string, domains []route.Domain, certs map[uuid.UUID]bool) Site {
 	site := BuildSite(project, domains, certs)
-	if s.externalHTTPS {
+	switch {
+	case s.plainHTTP:
+		site = PlainHTTPSite(site)
+	case s.externalHTTPS:
 		site = ExternalHTTPSSite(site)
 	}
 	return site
+}
+
+// PlainHTTPSite serves site over HTTP only (ADR-017): no TLS router, no
+// redirection to HTTPS, and redirections to the primary domain stay in
+// HTTP. Domains created with a certificate before a switch to the local
+// network mode keep it in base but are served over HTTP.
+func PlainHTTPSite(site Site) Site {
+	out := Site{Project: site.Project, Routes: make([]Route, len(site.Routes))}
+	for i, r := range site.Routes {
+		r.TLS, r.RedirectHTTPS, r.Certificate, r.RedirectToTLS = false, false, "", false
+		out.Routes[i] = r
+	}
+	return out
 }
 
 // ExternalHTTPSSite adapts site to an HTTPS proxy placed before Traefik

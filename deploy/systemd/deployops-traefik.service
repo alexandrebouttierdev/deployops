@@ -2,6 +2,10 @@
 # réseau Docker « deployops-edge » (sous-réseau fixe), dont la passerelle
 # 172.31.250.1 porte l'API ; Traefik (172.31.250.10) est son seul proxy de
 # confiance. Même UID que le Worker pour lire les clés privées 0600.
+# Ports publiés : 80 et 443 par défaut (modes direct et cloudflare-tunnel) ;
+# en mode réseau local (ADR-017), /etc/deployops/traefik.env les remplace par
+# le seul port HTTP sur l'adresse du serveur dans le réseau local :
+#   TRAEFIK_PUBLISH=--publish 192.168.1.28:80:80
 [Unit]
 Description=DeployOps Traefik
 After=docker.service
@@ -9,12 +13,14 @@ Requires=docker.service
 
 [Service]
 Type=simple
+Environment="TRAEFIK_PUBLISH=--publish 80:80 --publish 443:443"
+EnvironmentFile=-/etc/deployops/traefik.env
 ExecStartPre=-/usr/bin/docker rm -f deployops-traefik
 ExecStartPre=/bin/sh -c 'docker network inspect deployops-edge >/dev/null 2>&1 || docker network create --subnet 172.31.250.0/24 --ip-range 172.31.250.128/25 --gateway 172.31.250.1 deployops-edge'
 ExecStart=/usr/bin/docker run --rm --name deployops-traefik \
   --network deployops-edge --ip 172.31.250.10 \
   --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
-  --publish 80:80 --publish 443:443 --publish 127.0.0.1:8082:8082 \
+  $TRAEFIK_PUBLISH --publish 127.0.0.1:8082:8082 \
   --volume /etc/deployops/traefik.yaml:/etc/traefik/traefik.yaml:ro \
   --volume /var/lib/deployops/traefik/dynamic:/etc/traefik/deployops/dynamic:ro \
   --volume /var/lib/deployops/traefik/certs:/etc/traefik/deployops/certs:ro \

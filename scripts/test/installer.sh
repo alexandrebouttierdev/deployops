@@ -9,8 +9,10 @@
 # DEPLOYOPS_IMAGE si elle est définie (sinon le script la construit), puis :
 # console via Traefik (redirection HTTP → HTTPS, HTTPS), administrateur créé,
 # connexion, droits des fichiers de configuration ; ensuite le script est
-# relancé (mise à jour) : sauvegarde préalable, configuration et clé
-# conservées, session et données intactes. Enfin uninstall.sh : désinstallation
+# relancé (mise à jour) : sauvegarde préalable, configuration, clé et
+# exposition conservées, session et données intactes ; puis reconfiguration
+# en réseau local (HTTP sur l'adresse privée de la machine, ADR-017) et retour
+# en direct par deployops-reconfigure. Enfin uninstall.sh : désinstallation
 # simple (données et application déployée conservées), réinstallation sur ces
 # données, puis désinstallation complète (--purge --remove-apps).
 set -euo pipefail
@@ -119,6 +121,52 @@ if bash "$ROOT/install.sh" --mode "$other" -y >"$WORK/other.log" 2>&1; then
 fi
 grep -q "existe déjà" "$WORK/other.log" || fail "message attendu : $(tail -3 "$WORK/other.log")"
 
+port_free() { command -v ss >/dev/null || return 0; ! ss -Hltn "sport = :$1" | grep -q .; }
+
+step "Exposition : conservée par la mise à jour, changée seulement par --reconfigure (ADR-017)"
+grep -q '^DEPLOYOPS_EXPOSURE=direct$' "$CONFIG" || fail "mode direct attendu (--url https://… sans --exposure)"
+[[ -x /usr/local/sbin/deployops-reconfigure ]] || fail "commande deployops-reconfigure absente"
+if bash "$ROOT/install.sh" --exposure lan -y >"$WORK/switch.log" 2>&1; then
+  fail "changement d'exposition accepté par une mise à jour"
+fi
+grep -q -- "--reconfigure" "$WORK/switch.log" || fail "message attendu : $(tail -3 "$WORK/switch.log")"
+
+# Adresse privée de la machine, comme 192.168.1.28 sur un réseau local.
+lan_ip="$(ip -4 route get 1.1.1.1 | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
+if [[ "$lan_ip" =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.) ]]; then
+  step "Reconfiguration en réseau local ($lan_ip) : HTTP, sans certificat ni Cloudflare"
+  NO_COLOR=1 deployops-reconfigure --exposure lan --ipv4 "$lan_ip" -y | tee "$WORK/lan.log"
+  grep -q 'DeployOps est reconfiguré' "$WORK/lan.log" || fail "récapitulatif de reconfiguration absent"
+  grep -q '^DEPLOYOPS_EXPOSURE=lan$' "$CONFIG" || fail "DEPLOYOPS_EXPOSURE=lan"
+  grep -q "^DEPLOYOPS_PUBLIC_URL=http://$lan_ip$" "$CONFIG" || fail "DEPLOYOPS_PUBLIC_URL en http"
+  grep -q "^DEPLOYOPS_ENCRYPTION_KEY=$key$" "$CONFIG" || fail "clé de chiffrement modifiée"
+  lan() { curl -s --noproxy '*' -H "Origin: http://$lan_ip" -b "$WORK/lan-cookies" -c "$WORK/lan-cookies" "$@"; }
+  lan_ready() { [[ "$(lan -o /dev/null -w '%{http_code}' "http://$lan_ip/")" == 200 ]]; }
+  wait_for "console en HTTP sur $lan_ip" 120 lan_ready
+  port_free 443 || fail "port 443 publié en mode lan"
+  [[ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "http://127.0.0.1/")" == 000 ]] ||
+    fail "Traefik publié hors de l'adresse du réseau local"
+  [[ -z "$(docker ps -q --filter name=cloudflared)" ]] || fail "cloudflared démarré en mode lan"
+  # Connexion en HTTP : cookie de session sans Secure (sinon refusé par les navigateurs).
+  [[ "$(lan -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+    -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "http://$lan_ip/api/v1/auth/login")" == 200 ]] ||
+    fail "connexion en HTTP sur le réseau local"
+  awk -F '\t' 'NF >= 7 && $4 == "TRUE" { bad = 1 } END { exit bad }' "$WORK/lan-cookies" || fail "cookie Secure en HTTP"
+  lan "http://$lan_ip/api/v1/notification-channels" | grep -q "\"id\":\"$id\"" || fail "données perdues après la reconfiguration"
+
+  step "Retour en direct (HTTPS, ports 80 et 443)"
+  NO_COLOR=1 deployops-reconfigure --exposure direct --url "https://$HOST" --ipv4 203.0.113.10 -y | tee "$WORK/direct.log"
+  grep -q 'DeployOps est reconfiguré' "$WORK/direct.log" || fail "récapitulatif de reconfiguration absent"
+  # Seuls des commentaires et l'image diffèrent de la configuration d'origine.
+  diff <(grep -v -e '^DEPLOYOPS_IMAGE=' -e '^#' "$WORK/config.before") <(grep -v -e '^DEPLOYOPS_IMAGE=' -e '^#' "$CONFIG") ||
+    fail "configuration directe non rétablie à l'identique"
+  wait_for "console en HTTPS après le retour en direct" 120 console_ready
+  [[ "$(web -o /dev/null -w '%{http_code}' "https://$HOST/api/v1/auth/me")" == 200 ]] || fail "session HTTPS perdue"
+  cp "$CONFIG" "$WORK/config.before"
+else
+  echo "Pas d'adresse privée ($lan_ip) : reconfiguration en réseau local non testée ici (voir scripts/test/install-exposure.sh)."
+fi
+
 # Une application déployée simulée (projet Compose dop-*, avec un volume) :
 # laissée en place par la désinstallation simple, supprimée par --remove-apps.
 app_image="${DEPLOYOPS_IMAGE:-}"
@@ -136,7 +184,6 @@ volumes:
 EOF
 docker compose -p dop-installer-test -f "$WORK/app.yaml" up -d --quiet-pull >/dev/null 2>&1 || fail "application simulée"
 
-port_free() { command -v ss >/dev/null || return 0; ! ss -Hltn "sport = :$1" | grep -q .; }
 deployops_containers() { docker ps -a --format '{{.Names}}' | grep -E '^deployops' || true; }
 
 step "Désinstallation, données conservées"
@@ -170,7 +217,7 @@ grep -qF "$key" "$WORK/purge.log" && fail "la clé de chiffrement apparaît dans
 [[ -z "$(deployops_containers)" ]] || fail "conteneurs restants : $(deployops_containers)"
 [[ -z "$(docker ps -aq --filter label=com.docker.compose.project=dop-installer-test)" ]] || fail "application non supprimée"
 [[ -z "$(docker volume ls -q --filter label=com.docker.compose.project=dop-installer-test)" ]] || fail "volume de l'application restant"
-for path in /opt/deployops /etc/deployops /var/lib/deployops /usr/local/share/deployops /usr/local/bin/deployops-backup /usr/local/bin/deployops-api; do
+for path in /opt/deployops /etc/deployops /var/lib/deployops /usr/local/share/deployops /usr/local/bin/deployops-backup /usr/local/bin/deployops-api /usr/local/sbin/deployops-reconfigure; do
   [[ ! -e "$path" ]] || fail "$path restant"
 done
 if [[ "$MODE" == compose ]]; then

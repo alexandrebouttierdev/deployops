@@ -11,7 +11,8 @@ type platformResponse struct {
 }
 
 // platformInfo describes the installation to the interface: behind
-// Cloudflare Tunnel, domains are created without certificate (ADR-016).
+// Cloudflare Tunnel (ADR-016) or on the local network (ADR-017), domains are
+// created without certificate.
 func platformInfo(exposure string) gin.HandlerFunc {
 	if exposure == "" {
 		exposure = "direct"

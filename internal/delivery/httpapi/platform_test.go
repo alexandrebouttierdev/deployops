@@ -14,7 +14,7 @@ import (
 )
 
 func TestPlatform(t *testing.T) {
-	for exposure, want := range map[string]string{"": "direct", "cloudflare-tunnel": "cloudflare-tunnel"} {
+	for exposure, want := range map[string]string{"": "direct", "cloudflare-tunnel": "cloudflare-tunnel", "lan": "lan"} {
 		logger := logging.New(io.Discard, slog.LevelDebug, logging.FormatJSON)
 		svc := newStubAuth()
 		h, err := NewRouter(Dependencies{

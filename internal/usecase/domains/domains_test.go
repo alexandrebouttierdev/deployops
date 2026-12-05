@@ -449,6 +449,44 @@ func TestCheckDNSAndEnqueueFailures(t *testing.T) {
 	}
 }
 
+// On the local network (ADR-017), domains are plain HTTP resolved by the
+// local DNS: no certificate, no Cloudflare, wildcards included.
+func TestLAN(t *testing.T) {
+	f := setup(t)
+	f.svc.opts.LAN = true
+	f.svc.opts.ExpectedAddrs = nil
+	ctx := context.Background()
+
+	d := f.create(t, application.Production, Input{Hostname: "shop.lan"})
+	if d.TLS != route.TLSNone || d.RedirectHTTPS || d.Certificate != nil || !d.IsPrimary || d.ManageDNS {
+		t.Fatalf("defaults %+v %+v", d.Domain, d.Certificate)
+	}
+	if len(f.queue.certs) != 0 || len(f.queue.records) != 0 {
+		t.Fatalf("no certificate nor record task expected: %+v", f.queue)
+	}
+	w := f.create(t, application.Production, Input{Hostname: "*.preview.lan"})
+	if w.TLS != route.TLSNone || w.IsPrimary {
+		t.Fatalf("wildcard %+v", w.Domain)
+	}
+
+	yes := true
+	for name, in := range map[string]Input{
+		"tls":            {Hostname: "a.lan", TLS: route.TLSHTTP01},
+		"redirect_https": {Hostname: "b.lan", RedirectHTTPS: &yes},
+		"manage_dns":     {Hostname: "c.lan", DNSProviderID: f.provider, ManageDNS: true},
+	} {
+		_, err := f.svc.Create(ctx, f.dev, f.app.ID, "production", in)
+		var e *apperror.Error
+		if !errors.As(err, &e) || e.Kind != apperror.KindValidation || len(e.Details) != 1 || e.Details[0].Field != name ||
+			!strings.Contains(e.Details[0].Message, "réseau local") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := f.svc.Update(ctx, f.dev, d.ID, Input{TLS: route.TLSDNS01, DNSProviderID: f.provider}); kind(err) != apperror.KindValidation {
+		t.Fatalf("update to TLS: %v", err)
+	}
+}
+
 // Behind Cloudflare Tunnel (ADR-016), Cloudflare serves HTTPS: domains are
 // plain HTTP, wildcards included, and any certificate setting is refused.
 func TestExternalHTTPS(t *testing.T) {

@@ -128,7 +128,7 @@ func validateRouter(name string, r Router, h *HTTPConfig) error {
 		(r.TLS.CertResolver != ConsoleResolver || name != consoleHTTPS || r.Service != "deployops-api") {
 		return fmt.Errorf("router %s: unexpected certificate resolver", name)
 	}
-	if err := validateRule(r.Rule, ep); err != nil {
+	if err := validateRule(name, r.Rule, ep); err != nil {
 		return fmt.Errorf("router %s: %w", name, err)
 	}
 	if r.Priority < 1 || r.Priority > PriorityACME {
@@ -156,8 +156,13 @@ func validateRouter(name string, r Router, h *HTTPConfig) error {
 	return nil
 }
 
-func validateRule(rule, entryPoint string) error {
+func validateRule(router, rule, entryPoint string) error {
 	if m := hostRule.FindStringSubmatch(rule); m != nil {
+		// The console in HTTP may be named by an IP address or a local
+		// name (ADR-017).
+		if router == consoleHTTP && entryPoint == EntryPointWeb && route.ValidConsoleHost(m[1]) {
+			return nil
+		}
 		if !route.ValidHostname(m[1]) || route.IsWildcard(m[1]) {
 			return fmt.Errorf("invalid host %q", m[1])
 		}
