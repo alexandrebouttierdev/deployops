@@ -7,8 +7,10 @@
 
 Tout DeployOps tourne dans le projet Compose `deployops`
 ([deploy/compose/compose.yaml](../../deploy/compose/compose.yaml)). Les
-prérequis sont dans [README.md](README.md). À domicile, sans port ouvert :
-[homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md).
+prérequis sont dans [README.md](README.md). Ce guide décrit l'exposition
+directe (ports 80 et 443, Let's Encrypt). Réseau local uniquement, sans
+certificat ni Cloudflare : [lan.md](lan.md). À domicile avec accès Internet,
+sans port ouvert : [homelab-cloudflare-tunnel.md](homelab-cloudflare-tunnel.md).
 
 ## 1. Image
 

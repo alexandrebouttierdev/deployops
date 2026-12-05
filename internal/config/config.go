@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"deployops/internal/domain/route"
 	"deployops/internal/infrastructure/encryption"
 	"deployops/internal/logging"
 )
@@ -77,11 +78,16 @@ const (
 	// ExposureCloudflareTunnel: cloudflared forwards the traffic to Traefik
 	// over plain HTTP; Cloudflare terminates HTTPS.
 	ExposureCloudflareTunnel = "cloudflare-tunnel"
+	// ExposureLAN: local network only (ADR-017). Traefik serves plain
+	// HTTP, without public certificate; names resolve through the local DNS
+	// and PUBLIC_URL is an http:// URL (IP address or local name).
+	ExposureLAN = "lan"
 )
 
 // RoutingConfig configures Traefik, DNS and certificates (ADR-010, ADR-011).
 type RoutingConfig struct {
-	// Exposure is ExposureDirect or ExposureCloudflareTunnel (ADR-016).
+	// Exposure is ExposureDirect, ExposureCloudflareTunnel (ADR-016) or
+	// ExposureLAN (ADR-017).
 	Exposure string
 	// TraefikDir is the managed directory (host path).
 	TraefikDir string
@@ -97,7 +103,8 @@ type RoutingConfig struct {
 	// ConsoleRoute routes the host of PublicURL to ACMEUpstream through
 	// Traefik, with a certificate from its "console" resolver (ADR-014).
 	ConsoleRoute bool
-	// PublicAddrs are the addresses domains must resolve to.
+	// PublicAddrs are the addresses domains must resolve to (local
+	// addresses in ExposureLAN).
 	PublicAddrs []netip.Addr
 	// DNSResolver is an optional resolver address (host:port).
 	DNSResolver string
@@ -112,6 +119,21 @@ type RoutingConfig struct {
 
 // ExternalHTTPS reports that HTTPS is terminated before Traefik.
 func (r RoutingConfig) ExternalHTTPS() bool { return r.Exposure == ExposureCloudflareTunnel }
+
+// LAN reports that DeployOps is only reachable from the local network, over
+// plain HTTP (ADR-017).
+func (r RoutingConfig) LAN() bool { return r.Exposure == ExposureLAN }
+
+// RecordAddrs are the addresses published in managed DNS records (A/AAAA at
+// a DNS provider). Never the local addresses of the lan exposure: a private
+// address must not reach a public zone, even for a domain whose records were
+// managed before a switch to the local network (ADR-017).
+func (r RoutingConfig) RecordAddrs() []netip.Addr {
+	if r.LAN() {
+		return nil
+	}
+	return r.PublicAddrs
+}
 
 // LetsEncryptProduction is the default ACME directory.
 const LetsEncryptProduction = "https://acme-v02.api.letsencrypt.org/directory"
@@ -277,7 +299,15 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 
 	cfg.Auth.SessionTTL = l.duration("SESSION_TTL", 7*24*time.Hour)
 	cfg.Auth.SessionIdleTimeout = l.duration("SESSION_IDLE_TIMEOUT", 12*time.Hour)
-	cfg.Auth.CookieSecure = l.bool("SESSION_COOKIE_SECURE", true)
+	// Read first: the local network mode changes defaults (ADR-017).
+	cfg.Routing.Exposure = l.string("EXPOSURE", ExposureDirect)
+	lan := cfg.Routing.Exposure == ExposureLAN
+	// Browsers drop Secure cookies received over plain HTTP: in the local
+	// network mode, the session cookie is not Secure.
+	cfg.Auth.CookieSecure = l.bool("SESSION_COOKIE_SECURE", !lan)
+	if lan && cfg.Auth.CookieSecure {
+		l.fail("SESSION_COOKIE_SECURE", "the lan exposure serves plain HTTP, where browsers drop Secure cookies: leave it unset")
+	}
 	cfg.Auth.HashConcurrency = l.int("AUTH_HASH_CONCURRENCY", 2, 1, 64)
 	cfg.Encryption = l.encryption()
 	cfg.Git.AllowInsecureHTTP = l.bool("GIT_ALLOW_INSECURE_HTTP", false)
@@ -315,13 +345,24 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	r.TraefikAPIURL = l.httpURL("TRAEFIK_API_URL")
 	r.ACMEUpstream = l.httpURL("TRAEFIK_ACME_UPSTREAM")
 	r.ConsoleRoute = l.bool("TRAEFIK_CONSOLE_ROUTE", false)
-	if r.ConsoleRoute && (r.ACMEUpstream == "" || !strings.HasPrefix(cfg.PublicURL, "https://")) {
-		l.fail("TRAEFIK_CONSOLE_ROUTE", "requires an https PUBLIC_URL and TRAEFIK_ACME_UPSTREAM")
+	consoleScheme := "https://"
+	if lan {
+		consoleScheme = "http://"
+	}
+	if r.ConsoleRoute && (r.ACMEUpstream == "" || !strings.HasPrefix(cfg.PublicURL, consoleScheme)) {
+		l.fail("TRAEFIK_CONSOLE_ROUTE", "requires an %s PUBLIC_URL and TRAEFIK_ACME_UPSTREAM", strings.TrimSuffix(consoleScheme, "://"))
 	}
 	r.PublicAddrs = append(l.ips("PUBLIC_IPV4", true), l.ips("PUBLIC_IPV6", false)...)
-	r.Exposure = l.string("EXPOSURE", ExposureDirect)
 	switch r.Exposure {
 	case ExposureDirect:
+	case ExposureLAN:
+		// No public certificate on the local network: the console is plain
+		// HTTP, named by an IP address or a local name.
+		if cfg.PublicURL != "" {
+			if u, err := url.Parse(cfg.PublicURL); err != nil || u.Scheme != "http" || !route.ValidConsoleHost(u.Hostname()) {
+				l.fail("EXPOSURE", "lan requires an http PUBLIC_URL naming an IPv4 address or a local name, such as http://192.168.1.28")
+			}
+		}
 	case ExposureCloudflareTunnel:
 		if !strings.HasPrefix(cfg.PublicURL, "https://") {
 			l.fail("EXPOSURE", "cloudflare-tunnel requires an https PUBLIC_URL")
@@ -330,7 +371,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			l.fail("EXPOSURE", "cloudflare-tunnel: leave PUBLIC_IPV4 and PUBLIC_IPV6 empty, domains resolve to Cloudflare")
 		}
 	default:
-		l.fail("EXPOSURE", "must be %s or %s, got %q", ExposureDirect, ExposureCloudflareTunnel, r.Exposure)
+		l.fail("EXPOSURE", "must be %s, %s or %s, got %q", ExposureLAN, ExposureDirect, ExposureCloudflareTunnel, r.Exposure)
 	}
 	r.DNSResolver = l.string("DNS_RESOLVER", "")
 	if r.DNSResolver != "" {

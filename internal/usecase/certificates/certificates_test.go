@@ -303,6 +303,22 @@ func TestRenewDueAndChallengeAnswers(t *testing.T) {
 	}
 }
 
+// On the local network (ADR-017), no public CA can reach the server: no
+// issuance, no renewal, no failure recorded nor notified.
+func TestDisabled(t *testing.T) {
+	f := setup(true)
+	f.svc.opts.Disabled = true
+	ctx := context.Background()
+	d := f.domain("old.example.com", route.TLSHTTP01)
+	if err := f.svc.Issue(ctx, d.ID); err != nil || len(f.issuer.keys) != 0 || f.store.failures[d.ID] != 0 || len(f.routing.synced) != 0 {
+		t.Fatalf("issue: %v, %d attempts", err, len(f.issuer.keys))
+	}
+	f.store.due = []uuid.UUID{d.ID}
+	if n, err := f.svc.RenewDue(ctx); err != nil || n != 0 || len(f.queue.ids) != 0 {
+		t.Fatalf("renew %d %v", n, err)
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	s := Summarize(errors.New("a\n  b\tc " + strings.Repeat("é", 400)))
 	if strings.ContainsAny(s, "\n\t") || len(s) > maxErrorLength+len("…") || !strings.HasPrefix(s, "a b c ") {

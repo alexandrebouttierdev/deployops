@@ -38,7 +38,8 @@ l'infrastructure, les secrets et les données.
 > [!NOTE]
 > Toutes les fonctions de la V1 sont en place et testées en CI : pipeline
 > complet, Security Gate, domaines et certificats, notifications, audit,
-> utilisateurs, installation Docker Compose et systemd, Cloudflare Tunnel.
+> utilisateurs, installation Docker Compose et systemd ; exposition sur le
+> réseau local, directe ou par Cloudflare Tunnel.
 > Avant la première release, il reste à valider l'installation sur un vrai
 > serveur ([état des preuves](docs/development/acceptance-v1.md)).
 
@@ -50,7 +51,7 @@ l'infrastructure, les secrets et les données.
 | **Sources** | Connexion GitHub et GitLab, dépôts, branches, webhooks signés | 2 |
 | **Applications** | Configuration, variables d'environnement et secrets chiffrés au repos | 2 |
 | **Build et déploiement** | Images Docker BuildKit isolées, digest OCI, Docker Compose, health checks, retour à une version précédente | 3 |
-| **Réseau** | Domaines multiples, Traefik (File Provider), DNS Cloudflare, Let's Encrypt HTTP-01 et DNS-01, wildcard ; homelab sans port ouvert par Cloudflare Tunnel | 4, 6 |
+| **Réseau** | Domaines multiples, Traefik (File Provider), DNS Cloudflare, Let's Encrypt HTTP-01 et DNS-01, wildcard ; trois expositions au choix : réseau local (HTTP, sans domaine public ni Cloudflare), Internet direct, Cloudflare Tunnel | 4, 6 |
 | **DevSecOps** | Semgrep, Gitleaks, Trivy, Grype, Syft (SBOM), Hadolint, Security Gate configurable | 5 |
 | **Exploitation** | Notifications (Gotify, Telegram, email, webhooks), journal d'audit, installation Compose et systemd | 6 |
 

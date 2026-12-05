@@ -115,6 +115,20 @@ func ValidHostname(h string) bool {
 	return !strings.Contains(WildcardBase(h), "*")
 }
 
+// ValidConsoleHost reports whether h can name the DeployOps console on a
+// local network (ADR-017): a hostname of ValidHostname (not a wildcard), a
+// single label resolved by the local DNS ("deployops"), or an IPv4 address
+// ("192.168.1.28").
+func ValidConsoleHost(h string) bool {
+	if a, err := netip.ParseAddr(h); err == nil {
+		return a.Is4() && !a.IsUnspecified() && a.String() == h
+	}
+	if ValidHostname(h) {
+		return !IsWildcard(h)
+	}
+	return labelPattern.MatchString(h) && strings.Trim(h, "0123456789") != ""
+}
+
 // NormalizeHostname validates a hostname typed by a user: case and a
 // trailing dot are ignored, Unicode must already be in punycode.
 func NormalizeHostname(s string) (string, error) {
@@ -147,41 +161,55 @@ func ValidatePort(p int) error {
 
 // Validate checks the combination of settings of d (its hostname being
 // already normalized).
-func (d Domain) Validate() error { return d.validate(false) }
+func (d Domain) Validate() error { return d.validate(nil) }
 
 // ValidateExternalHTTPS checks d when HTTPS is terminated before Traefik,
 // by Cloudflare Tunnel (ADR-016): DeployOps then serves plain HTTP, needs
 // no certificate and must not create records pointing at the server.
-func (d Domain) ValidateExternalHTTPS() error { return d.validate(true) }
+func (d Domain) ValidateExternalHTTPS() error { return d.validate(&externalHTTPS) }
 
-// Messages of the external HTTPS mode (ADR-016).
-const (
-	msgExternalTLS = "Derrière Cloudflare Tunnel, HTTPS est assuré par Cloudflare : créez le domaine sans certificat (tls : none)."
-	msgExternalDNS = "Derrière Cloudflare Tunnel, le nom est publié par le tunnel : DeployOps ne gère pas ses enregistrements DNS."
+// ValidateLAN checks d when DeployOps is only reachable from the local
+// network (ADR-017): plain HTTP, no public certificate, names resolved by
+// the local DNS, never by a DNS provider.
+func (d Domain) ValidateLAN() error { return d.validate(&lanHTTP) }
+
+// httpOnly holds the messages of a mode where Traefik serves plain HTTP
+// only (ADR-016, ADR-017).
+type httpOnly struct{ tls, dns string }
+
+var (
+	externalHTTPS = httpOnly{
+		tls: "Derrière Cloudflare Tunnel, HTTPS est assuré par Cloudflare : créez le domaine sans certificat (tls : none).",
+		dns: "Derrière Cloudflare Tunnel, le nom est publié par le tunnel : DeployOps ne gère pas ses enregistrements DNS.",
+	}
+	lanHTTP = httpOnly{
+		tls: "En mode réseau local, DeployOps sert les domaines en HTTP, sans certificat public : créez le domaine sans certificat (tls : none).",
+		dns: "En mode réseau local, le nom est résolu par le DNS du réseau local : DeployOps ne gère pas ses enregistrements DNS.",
+	}
 )
 
-func (d Domain) validate(externalHTTPS bool) error {
+func (d Domain) validate(only *httpOnly) error {
 	if err := ValidatePort(d.TargetPort); err != nil {
 		return err
 	}
 	if !d.TLS.Valid() {
 		return invalid("tls", "Valeurs possibles : none, http01, dns01.")
 	}
-	if externalHTTPS {
+	if only != nil {
 		switch {
 		case d.TLS != TLSNone:
-			return invalid("tls", msgExternalTLS)
+			return invalid("tls", only.tls)
 		case d.RedirectHTTPS:
-			return invalid("redirect_https", msgExternalTLS)
+			return invalid("redirect_https", only.tls)
 		case d.ManageDNS:
-			return invalid("manage_dns", msgExternalDNS)
+			return invalid("manage_dns", only.dns)
 		}
 	}
 	if IsWildcard(d.Hostname) {
 		if d.IsPrimary {
 			return invalid("is_primary", "Un domaine wildcard ne peut pas être principal.")
 		}
-		if d.TLS != TLSDNS01 && !externalHTTPS {
+		if d.TLS != TLSDNS01 && only == nil {
 			return invalid("tls", "Un domaine wildcard exige un certificat par DNS-01.")
 		}
 	}

@@ -20,6 +20,7 @@ readonly DEFAULT_DATA_DIR=/var/lib/deployops
 readonly SHARE_DIR=/usr/local/share/deployops
 readonly BACKUP_DIR=/var/backups/deployops
 readonly USERNS_CONF=/etc/sysctl.d/60-deployops-userns.conf
+readonly RECONFIGURE_BIN=/usr/local/sbin/deployops-reconfigure
 readonly UNITS=(deployops-cloudflared deployops-worker deployops-api deployops-traefik deployops-buildkitd)
 
 usage() {
@@ -376,6 +377,9 @@ main() {
   else
     native_uninstall
   fi
+  # Commande de reconfiguration (install.sh --reconfigure) : sans services,
+  # elle n'a plus d'objet ; la réinstallation la remet en place.
+  rm -f -- "$RECONFIGURE_BIN"
   if $purge; then
     purge_system
   fi

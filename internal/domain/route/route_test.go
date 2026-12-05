@@ -1,12 +1,15 @@
 package route
 
 import (
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"deployops/internal/domain/apperror"
 )
 
 func TestNormalizeHostname(t *testing.T) {
@@ -120,5 +123,45 @@ func TestCertificateSchedule(t *testing.T) {
 	}
 	if RetryDelay(1) != time.Hour || RetryDelay(2) != 6*time.Hour || RetryDelay(9) != 24*time.Hour {
 		t.Fatal("RetryDelay")
+	}
+}
+
+func TestValidConsoleHost(t *testing.T) {
+	for _, ok := range []string{"192.168.1.28", "10.0.0.5", "deployops.lan", "nas.home.arpa", "deployops", "srv-01"} {
+		if !ValidConsoleHost(ok) {
+			t.Errorf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"", "0.0.0.0", "192.168.1", "192.168.001.028", "::1", "fd00::1", "*.lan", "1234",
+		"-bad", "bad-", "deploy ops", "Host(`x`)", "deployops.lan:80"} {
+		if ValidConsoleHost(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// On the local network (ADR-017), domains are plain HTTP: no certificate,
+// no redirection to HTTPS, no record managed by a DNS provider; a wildcard
+// needs no DNS-01 challenge.
+func TestDomainValidateLAN(t *testing.T) {
+	provider := uuid.New()
+	for _, ok := range []Domain{
+		{Hostname: "app.lan", TargetPort: 8080, TLS: TLSNone, IsPrimary: true},
+		{Hostname: "*.apps.lan", TargetPort: 8080, TLS: TLSNone},
+	} {
+		if err := ok.ValidateLAN(); err != nil {
+			t.Errorf("%s: %v", ok.Hostname, err)
+		}
+	}
+	for field, d := range map[string]Domain{
+		"tls":            {Hostname: "app.lan", TargetPort: 80, TLS: TLSHTTP01},
+		"redirect_https": {Hostname: "app.lan", TargetPort: 80, TLS: TLSNone, RedirectHTTPS: true},
+		"manage_dns":     {Hostname: "app.lan", TargetPort: 80, TLS: TLSNone, ManageDNS: true, DNSProviderID: provider},
+	} {
+		err := d.ValidateLAN()
+		var e *apperror.Error
+		if !errors.As(err, &e) || len(e.Details) != 1 || e.Details[0].Field != field || !strings.Contains(e.Details[0].Message, "réseau local") {
+			t.Errorf("%s: %v", field, err)
+		}
 	}
 }

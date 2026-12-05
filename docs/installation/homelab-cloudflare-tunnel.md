@@ -12,6 +12,14 @@ x86_64 (Dell OptiPlex ou équivalent) branché derrière une box Internet.
 Choix et limites : [ADR-016](../decisions/ADR-016-cloudflare-tunnel.md). En
 résumé, Cloudflare voit le trafic en clair, puisqu'il termine HTTPS.
 
+> [!TIP]
+> Si DeployOps n'a pas à être joignable depuis Internet, le mode **réseau
+> local** suffit : ni domaine public, ni compte Cloudflare, ni jeton
+> ([lan.md](lan.md)). Avec `install.sh`, Cloudflare Tunnel se choisit
+> explicitement : `--exposure cloudflare-tunnel` (ou le choix 3 du menu), le
+> jeton dans `DEPLOYOPS_TUNNEL_TOKEN` ; une installation existante y passe par
+> `sudo deployops-reconfigure --exposure cloudflare-tunnel`.
+
 Le guide suit l'[installation Docker Compose](docker-compose.md) ; seules les
 étapes propres au tunnel sont détaillées ici. Pour l'installation native, voir
 la [dernière section](#installation-native).

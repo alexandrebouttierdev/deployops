@@ -106,6 +106,10 @@ type Options struct {
 	// HTTP01Enabled is false when Traefik cannot reach the API
 	// (DEPLOYOPS_TRAEFIK_ACME_UPSTREAM unset).
 	HTTP01Enabled bool
+	// Disabled stops every issuance and renewal: DeployOps is only
+	// reachable from the local network, no public CA can validate a domain
+	// (ADR-017). Certificates already stored are kept, unused.
+	Disabled bool
 }
 
 // Deps are the collaborators of the use case.
@@ -161,7 +165,7 @@ func (s *Service) Issue(ctx context.Context, domainID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if !d.HasTLS() {
+	if !d.HasTLS() || s.opts.Disabled {
 		return nil
 	}
 	cert, err := s.obtain(ctx, d)
@@ -257,6 +261,9 @@ func (s *Service) account(ctx context.Context) (route.ACMEAccount, []byte, error
 // RenewDue enqueues the issuances that are due (missing, expiring or
 // failed certificates past their back-off) and purges old HTTP-01 answers.
 func (s *Service) RenewDue(ctx context.Context) (int, error) {
+	if s.opts.Disabled {
+		return 0, nil
+	}
 	now := s.Now()
 	if _, err := s.Store.PurgeHTTPChallenges(ctx, now); err != nil {
 		s.Logger.Warn("purge http challenges", "error", err)

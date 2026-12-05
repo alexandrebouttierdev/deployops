@@ -364,6 +364,56 @@ func TestExposureConfig(t *testing.T) {
 	}
 }
 
+// The local network mode (ADR-017): plain HTTP console named by an IP
+// address or a local name, session cookie without Secure, local addresses
+// accepted for DNS checks; no Cloudflare nor public URL required.
+func TestExposureLANConfig(t *testing.T) {
+	lan := map[string]string{
+		"EXPOSURE": "lan", "PUBLIC_URL": "http://192.168.1.28", "PUBLIC_IPV4": "192.168.1.28",
+		"TRAEFIK_CONSOLE_ROUTE": "true", "TRAEFIK_ACME_UPSTREAM": "http://deployops-api:8080",
+	}
+	cfg, err := Load(env(lan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Routing.LAN() || cfg.Routing.ExternalHTTPS() || cfg.Auth.CookieSecure || !cfg.Routing.ConsoleRoute ||
+		len(cfg.Routing.PublicAddrs) != 1 || cfg.PublicOrigin() != "http://192.168.1.28" {
+		t.Fatalf("lan %+v cookie secure %v", cfg.Routing, cfg.Auth.CookieSecure)
+	}
+	// The local address checks the local DNS, never feeds a public zone.
+	if got := cfg.Routing.RecordAddrs(); got != nil {
+		t.Fatalf("lan record addresses %v", got)
+	}
+	for _, ok := range []map[string]string{
+		{"EXPOSURE": "lan"},
+		{"EXPOSURE": "lan", "PUBLIC_URL": "http://deployops.lan"},
+		{"EXPOSURE": "lan", "PUBLIC_URL": "http://deployops:8088"},
+		{"EXPOSURE": "lan", "SESSION_COOKIE_SECURE": "false"},
+	} {
+		if _, err := Load(env(ok)); err != nil {
+			t.Errorf("%v: %v", ok, err)
+		}
+	}
+	for name, vars := range map[string]map[string]string{
+		"EXPOSURE":              {"EXPOSURE": "lan", "PUBLIC_URL": "https://deploy.example.com"},
+		"TRAEFIK_CONSOLE_ROUTE": {"EXPOSURE": "lan", "PUBLIC_URL": "https://192.168.1.28", "TRAEFIK_CONSOLE_ROUTE": "true", "TRAEFIK_ACME_UPSTREAM": "http://api:8080"},
+		"SESSION_COOKIE_SECURE": {"EXPOSURE": "lan", "SESSION_COOKIE_SECURE": "true"},
+	} {
+		if _, err := Load(env(vars)); err == nil || !strings.Contains(err.Error(), Prefix+name) {
+			t.Errorf("%v: %s not reported: %v", vars, name, err)
+		}
+	}
+	// Other modes keep their defaults: Secure cookie, https console.
+	cfg, err = Load(env(map[string]string{"EXPOSURE": "direct", "PUBLIC_IPV4": "203.0.113.10"}))
+	if err != nil || !cfg.Auth.CookieSecure || len(cfg.Routing.RecordAddrs()) != 1 {
+		t.Fatalf("direct: %v %v %v", cfg.Auth.CookieSecure, cfg.Routing.RecordAddrs(), err)
+	}
+	if _, err := Load(env(map[string]string{"PUBLIC_URL": "http://192.168.1.28", "TRAEFIK_CONSOLE_ROUTE": "true",
+		"TRAEFIK_ACME_UPSTREAM": "http://api:8080"})); err == nil {
+		t.Fatal("http console accepted in direct mode")
+	}
+}
+
 func TestNotificationsConfig(t *testing.T) {
 	cfg, err := Load(env(nil))
 	if err != nil {

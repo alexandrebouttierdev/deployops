@@ -48,13 +48,22 @@ install -d -o "${UID_GID%:*}" -g "${UID_GID#*:}" -m 0750 \
 install -d -o "${UID_GID%:*}" -g "${UID_GID#*:}" -m 0700 "$data/traefik-acme"
 echo "Répertoire de données prêt : $data"
 
+# Valeurs à compléter selon le mode d'exposition (ADR-016, ADR-017).
 required=(DEPLOYOPS_PUBLIC_URL DEPLOYOPS_PUBLIC_IPV4)
-if [[ "$(value DEPLOYOPS_EXPOSURE)" == cloudflare-tunnel ]]; then
-  required=(DEPLOYOPS_PUBLIC_URL CLOUDFLARE_TUNNEL_TOKEN)
-  if [[ "$(value COMPOSE_PROFILES)" != *tunnel* ]]; then
-    echo "À compléter dans .env : COMPOSE_PROFILES=tunnel (démarre cloudflared)" >&2
-  fi
-fi
+case "$(value DEPLOYOPS_EXPOSURE)" in
+  cloudflare-tunnel)
+    required=(DEPLOYOPS_PUBLIC_URL CLOUDFLARE_TUNNEL_TOKEN)
+    if [[ "$(value COMPOSE_PROFILES)" != *tunnel* ]]; then
+      echo "À compléter dans .env : COMPOSE_PROFILES=tunnel (démarre cloudflared)" >&2
+    fi
+    ;;
+  lan)
+    required=(DEPLOYOPS_PUBLIC_URL LAN_BIND_ADDR)
+    if [[ "$(value COMPOSE_FILE)" != *compose.lan.yaml* ]]; then
+      echo "À compléter dans .env : COMPOSE_FILE=$PWD/compose.yaml:$PWD/compose.lan.yaml (port HTTP sur le réseau local seulement)" >&2
+    fi
+    ;;
+esac
 for key in "${required[@]}"; do
   if [[ -z "$(value "$key")" || "$(value "$key")" == *example.com* ]]; then
     echo "À compléter dans .env : $key" >&2

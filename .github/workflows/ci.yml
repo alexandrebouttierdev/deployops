@@ -258,6 +258,9 @@ jobs:
       - name: Lint (Dockerfile, scripts, Compose)
         run: make image-lint
 
+      - name: "Modes d'exposition de install.sh (lan, direct, cloudflare-tunnel)"
+        run: make test-install-exposure
+
       - name: Image de livraison
         run: make image
 

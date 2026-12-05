@@ -255,3 +255,44 @@ func TestExternalHTTPS(t *testing.T) {
 		}
 	}
 }
+
+// On the local network (ADR-017), every route is plain HTTP, and so is the
+// redirection to the primary domain.
+func TestPlainHTTP(t *testing.T) {
+	svc, store, proxy, _, app := setup()
+	svc.WithPlainHTTP()
+	primary := dom(app.ID, application.Production, "shop.lan", route.TLSNone)
+	primary.IsPrimary = true
+	www := dom(app.ID, application.Production, "www.shop.lan", route.TLSNone)
+	www.RedirectToPrimary = true
+	// A domain created in direct mode, before the switch to the local
+	// network, keeps its certificate in base but is served over HTTP.
+	legacy := dom(app.ID, application.Production, "old.example.com", route.TLSHTTP01)
+	legacy.RedirectHTTPS = true
+	store.domains = []route.Domain{primary, www, legacy}
+	store.certs = []route.StoredCertificate{cert(legacy)}
+
+	if err := svc.SyncEnvironment(context.Background(), route.Target{ApplicationID: app.ID, Environment: application.Production}); err != nil {
+		t.Fatal(err)
+	}
+	routes := proxy.sites["dop-shop-production"].Routes
+	if len(routes) != 3 {
+		t.Fatalf("routes %+v", routes)
+	}
+	for _, r := range routes {
+		if r.TLS || r.RedirectHTTPS || r.Certificate != "" || r.RedirectToTLS {
+			t.Fatalf("route not in plain HTTP: %+v", r)
+		}
+		if r.Hostname == "www.shop.lan" && r.RedirectTo != "shop.lan" {
+			t.Fatalf("redirect to primary lost: %+v", r)
+		}
+	}
+	if err := svc.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range proxy.synced[0].Routes {
+		if r.TLS || r.RedirectHTTPS || r.Certificate != "" || r.RedirectToTLS {
+			t.Fatalf("reconciled route %+v", r)
+		}
+	}
+}

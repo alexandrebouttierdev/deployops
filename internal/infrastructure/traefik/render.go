@@ -62,7 +62,9 @@ type Core struct {
 	Console string
 	// ConsoleHTTPOnly serves the console on the HTTP entrypoint, without
 	// certificate or redirection: HTTPS is terminated before Traefik, by
-	// Cloudflare Tunnel (ADR-016).
+	// Cloudflare Tunnel (ADR-016), or DeployOps is only reachable from the
+	// local network (ADR-017). Console may then also be an IPv4 address or
+	// a single-label local name (route.ValidConsoleHost).
 	ConsoleHTTPOnly bool
 }
 
@@ -230,7 +232,11 @@ func RenderCore(core Core) ([]byte, error) {
 		}}}
 	}
 	if core.Console != "" {
-		if core.ACMEUpstream == "" || !route.ValidHostname(core.Console) || route.IsWildcard(core.Console) {
+		validHost := route.ValidHostname(core.Console) && !route.IsWildcard(core.Console)
+		if core.ConsoleHTTPOnly {
+			validHost = route.ValidConsoleHost(core.Console)
+		}
+		if core.ACMEUpstream == "" || !validHost {
 			return nil, fmt.Errorf("invalid console %q (a hostname and the API upstream are required)", core.Console)
 		}
 		rule := HostRule(core.Console)
