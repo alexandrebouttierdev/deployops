@@ -223,7 +223,7 @@ jobs:
   repository-security:
     name: Sécurité du dépôt
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,7 +243,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: govulncheck, Gitleaks et pnpm audit
+      - name: govulncheck, Gitleaks, pnpm audit et osv-scanner
         run: make security-scan
 
   delivery:

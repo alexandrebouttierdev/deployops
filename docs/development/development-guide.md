@@ -261,7 +261,13 @@ cd web && pnpm exec playwright test --ui   # mode interactif
   build en échec, déploiement bloqué par un secret).
 - **Certificats ACME** : `make test-acme` contre Pebble.
 - **Sécurité du dépôt** : `make security-scan` (govulncheck sur le code
-  atteignable, Gitleaks sur tout l'historique, `pnpm audit`).
+  atteignable, Gitleaks sur tout l'historique, `pnpm audit`, osv-scanner sur
+  `go.mod` et `web/pnpm-lock.yaml`). Rejoué chaque lundi par le workflow
+  « Sécurité hebdomadaire » (`.github/workflows/security.yml`), pour les
+  vulnérabilités publiées après le dernier commit. Pour écarter un faux
+  positif d'osv-scanner, ajouter une entrée `[[IgnoredVulns]]` (identifiant,
+  raison, `effectiveUntil`) dans un `osv-scanner.toml` placé à côté du
+  fichier analysé.
 - **Livraison** : `make image-lint` (hadolint, shellcheck, Compose),
   `make image`, `make image-scan` (Trivy, exceptions dans `.trivyignore`) et
   `make test-install` (installation Compose de bout en bout, sauvegarde,

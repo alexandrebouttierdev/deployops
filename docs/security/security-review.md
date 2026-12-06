@@ -4,6 +4,7 @@
 - **Périmètre :** API, Worker, interface web, pipeline de build et de
   déploiement, Traefik, dépendances Go et npm, historique Git.
 - **Référence :** spécification §18 ; ADR-004 à ADR-012.
+- **Suite :** [second audit du 2026-12-06](second-audit.md).
 
 ## Outils exécutés
 
