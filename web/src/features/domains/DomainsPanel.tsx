@@ -12,7 +12,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ENVIRONMENT_LABELS, type Application, type EnvironmentName } from "@/features/applications/api";
-import { usePlatform } from "@/features/platform/api";
+import { type Exposure, usePlatform } from "@/features/platform/api";
 import { applyServerErrors, errorMessage } from "@/lib/api/form-errors";
 import { formatDate, formatDateTime } from "@/lib/format";
 import {
@@ -39,8 +39,9 @@ export function DomainsPanel({ app, canWrite }: { app: Application; canWrite: bo
   const { data, isPending, error } = useDomains(app.id);
   const providers = useDNSProviders(canWrite);
   const platform = usePlatform();
-  // Behind Cloudflare Tunnel, Cloudflare terminates HTTPS (ADR-016).
-  const tunnel = platform.data?.exposure === "cloudflare-tunnel";
+  // Behind Cloudflare Tunnel, Cloudflare terminates HTTPS (ADR-016); on the
+  // local network, everything is plain HTTP (ADR-017).
+  const exposure: Exposure = platform.data?.exposure ?? "direct";
   const [adding, setAdding] = useState(false);
 
   return (
@@ -66,7 +67,7 @@ export function DomainsPanel({ app, canWrite }: { app: Application; canWrite: bo
                 <h3 className="mb-1 text-sm font-medium text-muted">{ENVIRONMENT_LABELS[environment]}</h3>
                 <ul className="divide-y divide-line">
                   {domains.map((d) => (
-                    <DomainItem key={d.id} app={app} domain={d} canWrite={canWrite} providers={providers.data ?? []} tunnel={tunnel} />
+                    <DomainItem key={d.id} app={app} domain={d} canWrite={canWrite} providers={providers.data ?? []} exposure={exposure} />
                   ))}
                 </ul>
               </section>
@@ -74,7 +75,7 @@ export function DomainsPanel({ app, canWrite }: { app: Application; canWrite: bo
           })}
           {canWrite &&
             (adding ? (
-              <DomainForm app={app} providers={providers.data ?? []} tunnel={tunnel} onDone={() => { setAdding(false); }} />
+              <DomainForm app={app} providers={providers.data ?? []} exposure={exposure} onDone={() => { setAdding(false); }} />
             ) : (
               <Button size="sm" variant="secondary" onClick={() => { setAdding(true); }}>
                 <Globe aria-hidden="true" />
@@ -87,8 +88,9 @@ export function DomainsPanel({ app, canWrite }: { app: Application; canWrite: bo
   );
 }
 
-function CertificateBadge({ domain, tunnel }: { domain: Domain; tunnel: boolean }) {
-  if (tunnel) {
+function CertificateBadge({ domain, exposure }: { domain: Domain; exposure: Exposure }) {
+  if (exposure === "lan") return <Badge tone="neutral">HTTP, réseau local</Badge>;
+  if (exposure === "cloudflare-tunnel") {
     return (
       <Badge tone="ok">
         <Lock aria-hidden="true" className="size-3.5" />
@@ -111,27 +113,29 @@ function CertificateBadge({ domain, tunnel }: { domain: Domain; tunnel: boolean 
   return <Badge tone="warn">Certificat en cours</Badge>;
 }
 
-function DomainItem({ app, domain: d, canWrite, providers, tunnel }: { app: Application; domain: Domain; canWrite: boolean; providers: DNSProvider[]; tunnel: boolean }) {
+function DomainItem({ app, domain: d, canWrite, providers, exposure }: { app: Application; domain: Domain; canWrite: boolean; providers: DNSProvider[]; exposure: Exposure }) {
+  const tunnel = exposure === "cloudflare-tunnel";
+  const direct = exposure === "direct";
   const [editing, setEditing] = useState(false);
   const check = useDomainAction(app.id, d.id, "dns-check");
   const primary = useDomainAction(app.id, d.id, "primary");
   const certificate = useDomainAction(app.id, d.id, "certificate");
   const remove = useDeleteDomain(app.id, d.id);
   const wildcard = d.hostname.startsWith("*.");
-  const scheme = tunnel || (d.tls !== "none" && d.certificate?.status === "valid") ? "https" : "http";
+  const scheme = tunnel || (direct && d.tls !== "none" && d.certificate?.status === "valid") ? "https" : "http";
   const provider = providers.find((p) => p.id === d.dns_provider_id);
   const failure = [check, primary, certificate, remove].find((m) => m.isError);
 
   const details = [
     `port ${String(d.target_port)}`,
-    tunnel ? "via Cloudflare Tunnel" : TLS_LABELS[d.tls],
-    !tunnel && d.redirect_https && d.tls !== "none"
+    tunnel ? "via Cloudflare Tunnel" : direct ? TLS_LABELS[d.tls] : "réseau local, sans certificat",
+    direct && d.redirect_https && d.tls !== "none"
       ? d.certificate?.status === "valid"
         ? "HTTPS forcé"
         : "HTTPS forcé dès que le certificat sera valide"
       : null,
     d.redirect_to_primary ? "redirige vers le domaine principal" : null,
-    !tunnel && d.manage_dns ? `DNS géré${provider ? ` (${provider.name})` : ""}` : null,
+    direct && d.manage_dns ? `DNS géré${provider ? ` (${provider.name})` : ""}` : null,
   ].filter(Boolean);
 
   return (
@@ -158,7 +162,7 @@ function DomainItem({ app, domain: d, canWrite, providers, tunnel }: { app: Appl
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={DNS_TONES[d.dns.status]}>{DNS_STATUS_LABELS[d.dns.status]}</Badge>
-          <CertificateBadge domain={d} tunnel={tunnel} />
+          <CertificateBadge domain={d} exposure={exposure} />
         </div>
       </div>
       {d.dns.detail && d.dns.status !== "ok" && <p className="text-sm text-muted">{d.dns.detail}</p>}
@@ -180,7 +184,7 @@ function DomainItem({ app, domain: d, canWrite, providers, tunnel }: { app: Appl
                 Définir comme principal
               </Button>
             )}
-            {d.tls !== "none" && !tunnel && (
+            {d.tls !== "none" && direct && (
               <Button size="sm" variant="secondary" disabled={certificate.isPending} onClick={() => { certificate.mutate(); }}>
                 {d.certificate?.status === "valid" ? "Renouveler le certificat" : "Demander le certificat"}
               </Button>
@@ -205,12 +209,12 @@ function DomainItem({ app, domain: d, canWrite, providers, tunnel }: { app: Appl
           </>
         )}
       </div>
-      {editing && <DomainForm app={app} domain={d} providers={providers} tunnel={tunnel} onDone={() => { setEditing(false); }} />}
+      {editing && <DomainForm app={app} domain={d} providers={providers} exposure={exposure} onDone={() => { setEditing(false); }} />}
     </li>
   );
 }
 
-const formSchema = (tunnel: boolean) =>
+const formSchema = (httpOnly: boolean) =>
   z
     .object({
       environment: z.enum(["development", "staging", "production"]),
@@ -223,8 +227,9 @@ const formSchema = (tunnel: boolean) =>
       manage_dns: z.boolean(),
     })
     .superRefine((v, ctx) => {
-      // Behind Cloudflare Tunnel: no certificate nor DNS record (ADR-016).
-      if (tunnel) return;
+      // Behind Cloudflare Tunnel or on the local network: no certificate nor
+      // DNS record (ADR-016, ADR-017).
+      if (httpOnly) return;
       const wildcard = v.hostname.trim().startsWith("*.");
       if (wildcard && v.tls !== "dns01") ctx.addIssue({ code: "custom", path: ["tls"], message: "Un wildcard exige le défi DNS-01." });
       if ((v.tls === "dns01" || v.manage_dns) && !v.dns_provider_id)
@@ -233,7 +238,8 @@ const formSchema = (tunnel: boolean) =>
 type Input = z.input<ReturnType<typeof formSchema>>;
 type Output = z.output<ReturnType<typeof formSchema>>;
 
-function DomainForm({ app, domain, providers, tunnel, onDone }: { app: Application; domain?: Domain; providers: DNSProvider[]; tunnel: boolean; onDone: () => void }) {
+function DomainForm({ app, domain, providers, exposure, onDone }: { app: Application; domain?: Domain; providers: DNSProvider[]; exposure: Exposure; onDone: () => void }) {
+  const direct = exposure === "direct";
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -242,16 +248,16 @@ function DomainForm({ app, domain, providers, tunnel, onDone }: { app: Applicati
     setError,
     formState: { errors, isSubmitting },
   } = useForm<Input, unknown, Output>({
-    resolver: zodResolver(formSchema(tunnel)),
+    resolver: zodResolver(formSchema(!direct)),
     defaultValues: {
       environment: domain?.environment ?? (app.environments.find((e) => e.environment === "production")?.environment ?? app.environments[0]?.environment ?? "production"),
       hostname: domain?.hostname ?? "",
       target_port: String(domain?.target_port ?? app.container_port),
-      tls: tunnel ? "none" : (domain?.tls ?? "http01"),
-      redirect_https: tunnel ? false : (domain?.redirect_https ?? true),
+      tls: direct ? (domain?.tls ?? "http01") : "none",
+      redirect_https: direct ? (domain?.redirect_https ?? true) : false,
       redirect_to_primary: domain?.redirect_to_primary ?? false,
       dns_provider_id: domain?.dns_provider_id ?? "",
-      manage_dns: tunnel ? false : (domain?.manage_dns ?? false),
+      manage_dns: direct ? (domain?.manage_dns ?? false) : false,
     },
   });
   const env: EnvironmentName = useWatch({ control, name: "environment" });
@@ -313,7 +319,7 @@ function DomainForm({ app, domain, providers, tunnel, onDone }: { app: Applicati
         <Field label="Port interne" error={errors.target_port?.message} hint="Port écouté par le conteneur, jamais publié sur l'hôte.">
           {(c) => <Input {...c} type="number" inputMode="numeric" {...register("target_port")} />}
         </Field>
-        {!tunnel && (
+        {direct && (
           <>
             <Field label="Certificat" error={errors.tls?.message}>
               {(c) => (
@@ -346,13 +352,18 @@ function DomainForm({ app, domain, providers, tunnel, onDone }: { app: Applicati
           </>
         )}
       </div>
-      {tunnel && (
+      {exposure === "lan" && (
+        <p className="text-sm text-muted">
+          Réseau local : le domaine est servi en HTTP, sans certificat. Faites résoudre ce nom vers l'adresse du serveur par le DNS du réseau local (box, Pi-hole, fichier hosts).
+        </p>
+      )}
+      {exposure === "cloudflare-tunnel" && (
         <p className="text-sm text-muted">
           HTTPS est assuré par Cloudflare Tunnel : publiez ce nom dans le tunnel, vers le service <code className="font-mono">http://deployops-traefik:80</code>.
         </p>
       )}
       <div className="space-y-2 text-sm">
-        {!tunnel && (
+        {direct && (
           <label className="flex items-center gap-2">
             <Checkbox disabled={tls === "none"} {...register("redirect_https")} />
             Rediriger HTTP vers HTTPS (dès que le certificat est valide)
@@ -362,7 +373,7 @@ function DomainForm({ app, domain, providers, tunnel, onDone }: { app: Applicati
           <Checkbox {...register("redirect_to_primary")} />
           Rediriger vers le domaine principal de l'environnement
         </label>
-        {!tunnel && (
+        {direct && (
           <label className="flex items-center gap-2">
             <Checkbox {...register("manage_dns")} />
             Créer et maintenir les enregistrements A/AAAA chez Cloudflare

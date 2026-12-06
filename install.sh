@@ -12,6 +12,15 @@
 #                      Traefik, BuildKit et les applications déployées sont des
 #                      conteneurs.
 #
+# Trois expositions, au choix (ADR-016, ADR-017) ; Cloudflare Tunnel n'est
+# jamais activé sans être choisi :
+#   lan (défaut)      : réseau local uniquement, HTTP sur une IP privée ou un
+#                       nom local, sans certificat, domaine public ni Cloudflare ;
+#   direct            : HTTPS Let's Encrypt, ports 80 et 443 ouverts ;
+#   cloudflare-tunnel : HTTPS par Cloudflare, aucun port entrant, jeton requis.
+# Le mode choisi est enregistré dans la configuration et conservé par les mises
+# à jour ; --reconfigure (ou la commande deployops-reconfigure) en change.
+#
 # L'image est construite sur le serveur à partir du code source de la version
 # choisie (dernière release, sinon la branche de développement), à un commit
 # exact. Relancé sur un serveur déjà installé, le script met DeployOps à jour :
@@ -27,6 +36,7 @@ readonly NATIVE_ENV="$ETC_DIR/deployops.env"
 readonly DATA_DIR=/var/lib/deployops
 readonly SHARE_DIR=/usr/local/share/deployops
 readonly UNITS=(deployops-buildkitd deployops-traefik deployops-api deployops-worker)
+readonly RECONFIGURE_BIN=/usr/local/sbin/deployops-reconfigure
 
 usage() {
   cat <<'EOF'
@@ -37,13 +47,27 @@ Installe ou met à jour DeployOps.
 
 Options (sans elles, le script pose les questions nécessaires) :
   --mode compose|native   Docker Compose (défaut) ou services systemd natifs
-  --url URL               adresse de la console, https://deploy.example.com
-  --ipv4 IP / --ipv6 IP   adresses publiques du serveur (détectées si possible)
-  --tunnel                exposition par Cloudflare Tunnel (homelab, aucun port
-                          ouvert) ; jeton dans DEPLOYOPS_TUNNEL_TOKEN ou demandé
+  --exposure MODE         exposition de la console et des applications :
+                            lan               réseau local uniquement, HTTP,
+                                              sans certificat ni Cloudflare
+                                              (défaut) ;
+                            direct            Internet, HTTPS Let's Encrypt,
+                                              ports 80 et 443 ouverts ;
+                            cloudflare-tunnel Internet par Cloudflare Tunnel,
+                                              aucun port entrant ; jeton dans
+                                              DEPLOYOPS_TUNNEL_TOKEN ou demandé
+  --url URL               adresse de la console : http://192.168.1.28 ou
+                          http://deployops.lan (lan), https://deploy.example.com
+                          (direct, cloudflare-tunnel)
+  --ipv4 IP / --ipv6 IP   adresses du serveur (détectées si possible) :
+                          sur le réseau local en lan, publiques en direct
+  --tunnel                ancien nom de --exposure cloudflare-tunnel
+  --reconfigure           change l'exposition d'une installation existante
+                          (mêmes options), sans toucher aux données ; aussi
+                          installé en commande : sudo deployops-reconfigure
   --admin-email EMAIL     administrateur initial ; mot de passe demandé, ou lu
                           dans DEPLOYOPS_ADMIN_PASSWORD
-  --acme-email EMAIL      contact Let's Encrypt
+  --acme-email EMAIL      contact Let's Encrypt (direct)
   --acme-ca URL           autre autorité ACME pour la console (ex. staging)
   --version REF           release (v1.2.0), branche ou commit à installer
   --image IMAGE           image DeployOps existante (avec --source)
@@ -53,7 +77,8 @@ Options (sans elles, le script pose les questions nécessaires) :
   -h, --help              cette aide
 
 Relancé sur un serveur déjà installé, le script met DeployOps à jour : il
-sauvegarde d'abord et conserve la configuration et les secrets.
+sauvegarde d'abord et conserve la configuration, les secrets et le mode
+d'exposition. Sans --exposure ni --url https://…, le mode est lan.
 EOF
 }
 
@@ -152,6 +177,284 @@ insert_ca_server() {
   sed -i "s|      tlsChallenge: {}|      tlsChallenge: {}\n      caServer: $2|" "$1"
 }
 
+# ------------------------------------------------------------------ Exposition (ADR-016, ADR-017)
+
+readonly EXPOSURES=(lan direct cloudflare-tunnel)
+
+# env_unset FICHIER CLÉ : désactive CLÉ (ligne commentée « # CLÉ= »).
+env_unset() {
+  local file="$1" key="$2" out
+  grep -q "^$key=" "$file" || return 0
+  out="$(mktemp "$file.XXXXXX")"
+  KEY="$key" awk '
+    BEGIN { k = ENVIRON["KEY"] }
+    index($0, k "=") == 1 { if (!done) print "# " k "="; done = 1; next }
+    { print }
+  ' "$file" >"$out"
+  chmod --reference="$file" "$out"
+  chown --reference="$file" "$out"
+  mv "$out" "$file"
+}
+
+exposure_label() {
+  case "$1" in
+    lan) printf '%s' "réseau local (HTTP, sans certificat public ni Cloudflare)" ;;
+    direct) printf '%s' "Internet direct (HTTPS Let's Encrypt, ports 80 et 443)" ;;
+    cloudflare-tunnel) printf '%s' "Internet par Cloudflare Tunnel (HTTPS par Cloudflare, aucun port entrant)" ;;
+  esac
+}
+
+# exposure_of FICHIER : mode enregistré dans la configuration ; absent, direct
+# (installations antérieures au choix de l'exposition).
+exposure_of() {
+  local value=""
+  if [[ -f "$1" ]]; then value="$(env_get "$1" DEPLOYOPS_EXPOSURE)"; fi
+  printf '%s' "${value:-direct}"
+}
+
+# keep_exposure FICHIER : mise à jour, le mode enregistré est conservé sans
+# rien redemander ; --exposure ne peut que le confirmer.
+keep_exposure() {
+  local current
+  current="$(exposure_of "$1")"
+  if [[ -n "$exposure" && "$exposure" != "$current" ]]; then
+    die "l'installation est exposée en mode $current : pour passer en $exposure, relancez avec --reconfigure (ou sudo deployops-reconfigure)"
+  fi
+  exposure="$current"
+}
+
+# default_exposure : mode retenu sans --exposure ni question. Jamais
+# cloudflare-tunnel sans --tunnel ; une console en https:// désigne le mode
+# direct (ligne de commande des versions précédentes) ; sinon, réseau local.
+default_exposure() {
+  if $tunnel; then
+    printf 'cloudflare-tunnel'
+  elif [[ "$url" == https://* ]]; then
+    printf 'direct'
+  else
+    printf 'lan'
+  fi
+}
+
+# choose_exposure DÉFAUT : menu des trois modes, indépendants (session
+# interactive). Renseigne exposure.
+choose_exposure() {
+  local default="$1" choice="" n=1 i
+  for i in "${!EXPOSURES[@]}"; do
+    if [[ "${EXPOSURES[$i]}" == "$default" ]]; then n=$((i + 1)); fi
+  done
+  step "Exposition"
+  log "1) Réseau local (LAN)           : IP privée ou nom local, HTTP sans certificat,"
+  log "                                   ni domaine public, ni compte Cloudflare"
+  log "2) Internet (direct)            : HTTPS Let's Encrypt, ports 80 et 443 ouverts"
+  log "3) Internet (Cloudflare Tunnel) : HTTPS par Cloudflare, aucun port entrant,"
+  log "                                   jeton du tunnel demandé"
+  ask choice "Votre choix" "$n"
+  case "$choice" in
+    1 | lan) exposure=lan ;;
+    2 | direct) exposure=direct ;;
+    3 | cloudflare-tunnel) exposure=cloudflare-tunnel ;;
+    *) die "choix d'exposition invalide : $choice (1, 2 ou 3)" ;;
+  esac
+}
+
+# console_host URL : hôte de URL, sans schéma ni port.
+console_host() {
+  local rest="${1#*://}"
+  printf '%s' "${rest%%:*}"
+}
+# console_port URL : port explicite de URL, vide sinon.
+console_port() {
+  local rest="${1#*://}"
+  if [[ "$rest" == *:* ]]; then printf '%s' "${rest##*:}"; fi
+}
+# valid_ipv4 ADRESSE : quatre octets décimaux, sans zéro initial.
+valid_ipv4() {
+  local part
+  [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local -a parts
+  IFS=. read -r -a parts <<<"$1"
+  for part in "${parts[@]}"; do
+    if [[ ! "$part" =~ ^(0|[1-9][0-9]{0,2})$ ]] || ((part > 255)); then return 1; fi
+  done
+}
+# valid_lan_url URL : http://IP ou http://nom-local, port facultatif.
+valid_lan_url() {
+  local host port
+  [[ "$1" =~ ^http://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || return 1
+  host="$(console_host "$1")"
+  port="$(console_port "$1")"
+  if [[ -n "$port" ]] && ! ((10#$port >= 1 && 10#$port <= 65535)); then return 1; fi
+  if [[ "$host" =~ ^[0-9.]+$ ]]; then
+    valid_ipv4 "$host" && [[ "$host" != 0.0.0.0 ]]
+  else
+    # Étiquettes DNS ; la dernière n'est pas numérique.
+    [[ "$host" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] &&
+      [[ ! "${host##*.}" =~ ^[0-9]+$ ]]
+  fi
+}
+
+# port_free PORT : aucun service n'écoute sur PORT (vrai sans ss).
+port_free() {
+  command -v ss >/dev/null 2>&1 || return 0
+  ! ss -Hltn "sport = :$1" 2>/dev/null | grep -q .
+}
+
+# configure_exposure : questions et vérifications du mode « exposure », choisi
+# avant ; renseigne url, ipv4, ipv6, http_port, acme_email et tunnel_token.
+# Les ports ne sont vérifiés qu'à la première installation : ensuite, le
+# Traefik de DeployOps les occupe déjà.
+configure_exposure() {
+  local detected port
+  http_port=80
+  case "$exposure" in
+    lan)
+      tunnel_token="" ipv6=""
+      if [[ -z "$ipv4" ]]; then
+        if [[ -n "$url" ]] && valid_ipv4 "$(console_host "$url")"; then
+          ipv4="$(console_host "$url")"
+        else
+          ipv4="$(route_src -4 1.1.1.1)"
+          ask ipv4 "Adresse IP du serveur sur le réseau local" "$ipv4"
+        fi
+      fi
+      [[ -n "$ipv4" ]] || die "adresse du serveur sur le réseau local introuvable : --ipv4 192.168.1.28"
+      valid_ipv4 "$ipv4" || die "IPv4 invalide : $ipv4"
+      is_private_ipv4 "$ipv4" ||
+        die "$ipv4 n'est pas une adresse privée : le mode lan ne s'expose qu'au réseau local (--exposure direct pour Internet)"
+      if [[ -z "$url" ]]; then
+        url="http://$ipv4"
+        ask url "Adresse de la console (IP ou nom local, en HTTP)" "$url"
+      fi
+      url="${url%/}"
+      [[ "$url" != https://* ]] ||
+        die "le mode lan sert la console en HTTP, sans certificat : --url http://$ipv4 (ou --exposure direct)"
+      valid_lan_url "$url" ||
+        die "adresse de la console attendue sous la forme http://192.168.1.28 ou http://deployops.lan (--url)"
+      port="$(console_port "$url")"
+      http_port="$((10#${port:-80}))"
+      if [[ -z "$existing" ]] && ! port_free "$http_port"; then
+        die "le port $http_port est déjà utilisé : Traefik en a besoin. Arrêtez le service qui l'occupe, ou choisissez un autre port (--url http://$ipv4:8080)."
+      fi
+      return 0
+      ;;
+    direct | cloudflare-tunnel) ;;
+    *) die "--exposure : lan, direct ou cloudflare-tunnel" ;;
+  esac
+
+  if [[ -z "$url" ]]; then
+    ask url "Adresse de la console (ex. https://deploy.example.com)"
+  fi
+  url="${url%/}"
+  [[ "$url" =~ ^https://[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$ ]] ||
+    die "adresse de la console attendue sous la forme https://deploy.example.com (--url)"
+
+  if [[ "$exposure" == cloudflare-tunnel ]]; then
+    if [[ -z "$tunnel_token" ]]; then
+      ask tunnel_token "Jeton du tunnel (Cloudflare Zero Trust → Networks → Tunnels)"
+    fi
+    [[ -n "$tunnel_token" ]] || die "jeton du tunnel requis (variable DEPLOYOPS_TUNNEL_TOKEN)"
+    [[ "$tunnel_token" =~ ^[A-Za-z0-9+/=_.-]+$ ]] || die "jeton du tunnel invalide"
+    ipv4="" ipv6=""
+    return 0
+  fi
+
+  tunnel_token=""
+  if [[ -z "$ipv4" && -z "$ipv6" ]]; then
+    detected="$(route_src -4 1.1.1.1)"
+    if [[ -n "$detected" ]] && ! is_private_ipv4 "$detected"; then
+      ipv4="$detected"
+    fi
+    ask ipv4 "Adresse IPv4 publique du serveur (vers laquelle pointent les domaines)" "$ipv4"
+    detected="$(route_src -6 2606:4700:4700::1111)"
+    if [[ "$detected" =~ ^[23][0-9a-fA-F]{3}: ]]; then
+      ipv6="$detected"
+    fi
+  fi
+  [[ -n "$ipv4$ipv6" ]] ||
+    die "adresse publique introuvable : --ipv4 (ou --exposure lan pour le réseau local, --exposure cloudflare-tunnel derrière une box sans port ouvert)"
+  [[ -z "$ipv4" ]] || valid_ipv4 "$ipv4" || die "IPv4 invalide : $ipv4"
+  [[ -z "$ipv6" || "$ipv6" =~ ^[0-9a-fA-F:]+$ ]] || die "IPv6 invalide : $ipv6"
+  if [[ -n "$ipv4" ]] && is_private_ipv4 "$ipv4"; then
+    warn "$ipv4 est une adresse privée : les domaines doivent pointer vers l'adresse publique du serveur."
+  fi
+  if [[ -z "$acme_email" && -z "$existing" ]]; then
+    ask acme_email "E-mail de contact Let's Encrypt (facultatif)"
+  fi
+  [[ -z "$acme_email" || "$acme_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] ||
+    die "e-mail Let's Encrypt invalide : $acme_email"
+  # Traefik doit pouvoir ouvrir les ports 80 et 443.
+  if [[ -z "$existing" ]]; then
+    for port in 80 443; do
+      port_free "$port" || die "le port $port est déjà utilisé : Traefik en a besoin. Arrêtez le service qui l'occupe."
+    done
+  fi
+}
+
+# write_exposure_compose FICHIER RÉPERTOIRE : enregistre le mode dans le .env
+# de l'installation Compose de RÉPERTOIRE ; les réglages des autres modes sont
+# retirés, jeton du tunnel compris.
+write_exposure_compose() {
+  local env="$1" dir="$2"
+  env_set "$env" DEPLOYOPS_EXPOSURE "$exposure"
+  env_set "$env" DEPLOYOPS_PUBLIC_URL "$url"
+  env_set "$env" DEPLOYOPS_PUBLIC_IPV4 "$ipv4"
+  env_set "$env" DEPLOYOPS_PUBLIC_IPV6 "$ipv6"
+  if [[ -n "$acme_email" ]]; then
+    env_set "$env" DEPLOYOPS_ACME_EMAIL "$acme_email"
+  fi
+  env_set "$env" HTTP_PORT "${http_port:-80}"
+  if [[ "$exposure" == lan ]]; then
+    # Port HTTP seul, sur l'adresse du réseau local (compose.lan.yaml).
+    # Chemins absolus : Compose résout COMPOSE_FILE depuis le répertoire courant.
+    env_set "$env" COMPOSE_FILE "$dir/compose.yaml:$dir/compose.lan.yaml"
+    env_set "$env" LAN_BIND_ADDR "$ipv4"
+  else
+    env_unset "$env" COMPOSE_FILE
+    env_unset "$env" LAN_BIND_ADDR
+  fi
+  if [[ "$exposure" == cloudflare-tunnel ]]; then
+    env_set "$env" CLOUDFLARE_TUNNEL_TOKEN "$tunnel_token"
+    env_set "$env" COMPOSE_PROFILES tunnel
+  else
+    env_set "$env" CLOUDFLARE_TUNNEL_TOKEN ""
+    env_unset "$env" COMPOSE_PROFILES
+  fi
+}
+
+# write_exposure_native FICHIER RÉPERTOIRE : enregistre le mode dans
+# deployops.env ; ports de Traefik (traefik.env, mode lan) et jeton de
+# cloudflared (cloudflared.env, mode cloudflare-tunnel) dans RÉPERTOIRE.
+write_exposure_native() {
+  local env="$1" dir="$2"
+  env_set "$env" DEPLOYOPS_EXPOSURE "$exposure"
+  env_set "$env" DEPLOYOPS_PUBLIC_URL "$url"
+  env_set "$env" DEPLOYOPS_PUBLIC_IPV4 "$ipv4"
+  env_set "$env" DEPLOYOPS_PUBLIC_IPV6 "$ipv6"
+  if [[ -n "$acme_email" ]]; then
+    env_set "$env" DEPLOYOPS_ACME_EMAIL "$acme_email"
+  fi
+  if [[ "$exposure" == lan ]]; then
+    install -m 0644 /dev/null "$dir/traefik.env"
+    printf '# Mode lan (ADR-017) : port HTTP seul, sur le réseau local. Écrit par install.sh.\nTRAEFIK_PUBLISH=--publish %s:%s:80\n' \
+      "$ipv4" "${http_port:-80}" >"$dir/traefik.env"
+  else
+    rm -f -- "$dir/traefik.env"
+  fi
+  if [[ "$exposure" == cloudflare-tunnel ]]; then
+    install -m 0600 /dev/null "$dir/cloudflared.env"
+    printf 'TUNNEL_TOKEN=%s\n' "$tunnel_token" >"$dir/cloudflared.env"
+  else
+    rm -f -- "$dir/cloudflared.env"
+  fi
+}
+
+# install_reconfigure SOURCE : ce script, en commande deployops-reconfigure.
+install_reconfigure() {
+  install -d -m 0755 "${RECONFIGURE_BIN%/*}"
+  install -m 0755 "$1/install.sh" "$RECONFIGURE_BIN"
+}
+
 # ------------------------------------------------------------------ Docker
 
 install_docker_engine() {
@@ -201,7 +504,8 @@ compose_install() {
 
   step "Fichiers d'installation ($COMPOSE_DIR)"
   install -d -m 0750 "$COMPOSE_DIR"
-  install -m 0644 "$src/deploy/compose/compose.yaml" "$src/deploy/compose/traefik.yaml" "$src/deploy/compose/env.example" "$COMPOSE_DIR/"
+  install -m 0644 "$src/deploy/compose/compose.yaml" "$src/deploy/compose/compose.lan.yaml" \
+    "$src/deploy/compose/traefik.yaml" "$src/deploy/compose/env.example" "$COMPOSE_DIR/"
   install -m 0755 "$src/deploy/compose/setup.sh" "$src/deploy/backup.sh" "$COMPOSE_DIR/"
   if [[ -n "$acme_ca" ]]; then
     insert_ca_server "$COMPOSE_DIR/traefik.yaml" "$acme_ca"
@@ -209,19 +513,12 @@ compose_install() {
 
   if [[ -z "$existing" ]]; then
     install -m 0600 "$COMPOSE_DIR/env.example" "$env"
-    env_set "$env" DEPLOYOPS_PUBLIC_URL "$url"
-    env_set "$env" DEPLOYOPS_PUBLIC_IPV4 "$ipv4"
-    env_set "$env" DEPLOYOPS_PUBLIC_IPV6 "$ipv6"
-    env_set "$env" DEPLOYOPS_ACME_EMAIL "$acme_email"
-    if $tunnel; then
-      env_set "$env" DEPLOYOPS_EXPOSURE cloudflare-tunnel
-      env_set "$env" CLOUDFLARE_TUNNEL_TOKEN "$tunnel_token"
-      env_set "$env" COMPOSE_PROFILES tunnel
-    fi
+    write_exposure_compose "$env" "$COMPOSE_DIR"
   fi
   env_set "$env" DEPLOYOPS_IMAGE "$image"
   # Mots de passe, clé de chiffrement, groupe Docker, répertoire de données.
   "$COMPOSE_DIR/setup.sh" 2>&1 | sed 's/^/    /'
+  install_reconfigure "$src"
 
   step "Démarrage (migrations, puis API et Worker)"
   if ! quietly "$tmp/up.log" dc up -d --wait --remove-orphans; then
@@ -324,17 +621,10 @@ native_install() {
     key="$(deployops-api generate-encryption-key)"
     env_set "$NATIVE_ENV" DEPLOYOPS_DATABASE_URL "postgres://deployops:$pw@127.0.0.1:5432/deployops?sslmode=disable"
     env_set "$NATIVE_ENV" DEPLOYOPS_ENCRYPTION_KEY "$key"
-    env_set "$NATIVE_ENV" DEPLOYOPS_PUBLIC_URL "$url"
-    env_set "$NATIVE_ENV" DEPLOYOPS_PUBLIC_IPV4 "$ipv4"
-    env_set "$NATIVE_ENV" DEPLOYOPS_PUBLIC_IPV6 "$ipv6"
-    env_set "$NATIVE_ENV" DEPLOYOPS_ACME_EMAIL "$acme_email"
-    if $tunnel; then
-      env_set "$NATIVE_ENV" DEPLOYOPS_EXPOSURE cloudflare-tunnel
-      install -m 0600 /dev/null "$ETC_DIR/cloudflared.env"
-      printf 'TUNNEL_TOKEN=%s\n' "$tunnel_token" >"$ETC_DIR/cloudflared.env"
-    fi
+    write_exposure_native "$NATIVE_ENV" "$ETC_DIR"
     log "Configuration : $NATIVE_ENV (0600, root)."
   fi
+  install_reconfigure "$src"
 
   step "Services systemd"
   install -m 0644 "$src"/deploy/systemd/*.service /etc/systemd/system/
@@ -372,13 +662,59 @@ native_install() {
   fi
 }
 
+# ------------------------------------------------------------------ Reconfiguration
+
+# reconfigure_install : applique le mode « exposure » à l'installation
+# existante et redémarre ce qui en dépend. Données, secrets et image ne
+# changent pas.
+reconfigure_install() {
+  local api_addr units
+  step "Configuration"
+  if [[ "$mode" == compose ]]; then
+    [[ -f "$COMPOSE_DIR/compose.lan.yaml" ]] ||
+      die "$COMPOSE_DIR/compose.lan.yaml absent : mettez d'abord DeployOps à jour (relancez la commande d'installation)"
+    write_exposure_compose "$COMPOSE_DIR/.env" "$COMPOSE_DIR"
+    log "Enregistrée dans $COMPOSE_DIR/.env."
+    step "Redémarrage"
+    dc() { docker compose --project-directory "$COMPOSE_DIR" "$@"; }
+    # cloudflared n'est plus dans un profil actif : retiré explicitement.
+    if [[ "$exposure" != cloudflare-tunnel ]]; then
+      docker ps -aq --filter label=com.docker.compose.project=deployops --filter label=com.docker.compose.service=cloudflared |
+        xargs -r docker rm -f >/dev/null
+    fi
+    if ! quietly "$tmp/up.log" dc up -d --wait --remove-orphans; then
+      dc ps -a >&2 || true
+      die "les services n'ont pas redémarré : sudo docker compose --project-directory $COMPOSE_DIR logs"
+    fi
+  else
+    write_exposure_native "$NATIVE_ENV" "$ETC_DIR"
+    log "Enregistrée dans $NATIVE_ENV."
+    step "Redémarrage"
+    units=(deployops-traefik deployops-api deployops-worker)
+    systemctl daemon-reload
+    if [[ "$exposure" == cloudflare-tunnel ]]; then
+      systemctl enable --quiet deployops-cloudflared
+      units+=(deployops-cloudflared)
+    elif [[ -f /etc/systemd/system/deployops-cloudflared.service ]]; then
+      systemctl disable --now --quiet deployops-cloudflared 2>/dev/null || true
+    fi
+    systemctl restart "${units[@]}"
+    api_addr="$(env_get "$NATIVE_ENV" DEPLOYOPS_API_ADDR)"
+    if ! (wait_for "API" 180 http_ok "http://${api_addr:-172.31.250.1:8080}/ready"); then
+      systemctl --no-pager status "${units[@]}" >&2 || true
+      die "l'API ne répond pas (journalctl -u deployops-api -e)"
+    fi
+  fi
+  log "Services en marche."
+}
+
 # ------------------------------------------------------------------ Récapitulatif
 
 summary() {
-  local config console exposure address
+  local config console exposure address host
   if [[ "$mode" == compose ]]; then config="$COMPOSE_DIR/.env"; else config="$NATIVE_ENV"; fi
   console="$(env_get "$config" DEPLOYOPS_PUBLIC_URL)"
-  exposure="$(env_get "$config" DEPLOYOPS_EXPOSURE)"
+  exposure="$(exposure_of "$config")"
   address="$(env_get "$config" DEPLOYOPS_PUBLIC_IPV4)"
   if [[ -n "$(env_get "$config" DEPLOYOPS_PUBLIC_IPV6)" ]]; then
     address="${address:+$address et }$(env_get "$config" DEPLOYOPS_PUBLIC_IPV6)"
@@ -394,12 +730,15 @@ summary() {
            /_/            /____/       /_/
 EOF
   printf '%s\n' "$reset"
-  if [[ -n "$existing" ]]; then
+  if $reconfigure; then
+    printf '  %sDeployOps est reconfiguré%s.\n\n' "$bold" "$reset"
+  elif [[ -n "$existing" ]]; then
     printf '  %sDeployOps est à jour%s (%s).\n\n' "$bold" "$reset" "$label"
   else
     printf '  %sDeployOps est installé%s (%s).\n\n' "$bold" "$reset" "$label"
   fi
   printf '  Console        : %s%s%s\n' "$bold" "$console" "$reset"
+  printf '  Exposition     : %s\n' "$(exposure_label "$exposure")"
   if [[ "$mode" == compose ]]; then
     printf '  Mode           : Docker Compose, projet « deployops »\n'
     printf '  Configuration  : %s\n' "$config"
@@ -410,17 +749,29 @@ EOF
     printf '  Sauvegarde     : sudo DEPLOYOPS_MODE=native deployops-backup backup\n'
   fi
   printf '  Données        : %s\n' "$DATA_DIR"
-  printf '  Mise à jour    : relancez la même commande d'"'"'installation\n'
+  printf '  Mise à jour    : relancez la même commande d'"'"'installation (exposition conservée)\n'
+  printf '  Reconfigurer   : sudo deployops-reconfigure (changer d'"'"'exposition)\n'
+
+  if $reconfigure; then
+    host="$(console_host "$console")"
+    printf '\n  %sÀ faire maintenant%s\n' "$bold" "$reset"
+    case "$exposure" in
+      lan) printf '  Ouvrez %s depuis un poste du réseau local ; les domaines des applications\n  doivent résoudre vers %s dans le DNS local.\n' "$console" "$address" ;;
+      direct) printf '  Faites pointer %s et les domaines vers %s (ports 80 et 443 ouverts).\n' "$host" "$address" ;;
+      cloudflare-tunnel) printf '  Dans le tunnel Cloudflare, publiez %s vers http://deployops-traefik:80.\n' "$host" ;;
+    esac
+  fi
 
   if [[ -z "$existing" ]]; then
     printf '\n  %sÀ faire maintenant%s\n' "$bold" "$reset"
     printf '  1. %sCopiez DEPLOYOPS_ENCRYPTION_KEY hors du serveur%s (%s) :\n' "$yellow" "$reset" "$config"
     printf '     sans elle, les secrets sont irrécupérables, même avec une sauvegarde.\n'
-    if [[ "$exposure" == cloudflare-tunnel ]]; then
-      printf '  2. Dans le tunnel Cloudflare, publiez %s vers http://deployops-traefik:80.\n' "${console#https://}"
-    else
-      printf '  2. Faites pointer %s vers %s (ports 80 et 443 ouverts).\n' "${console#https://}" "$address"
-    fi
+    host="$(console_host "$console")"
+    case "$exposure" in
+      lan) printf '  2. Ouvrez %s depuis un poste du réseau local (aucun accès depuis Internet) ;\n     les noms locaux des applications doivent résoudre vers %s.\n' "$console" "$address" ;;
+      cloudflare-tunnel) printf '  2. Dans le tunnel Cloudflare, publiez %s vers http://deployops-traefik:80.\n' "$host" ;;
+      *) printf '  2. Faites pointer %s vers %s (ports 80 et 443 ouverts).\n' "$host" "$address" ;;
+    esac
     if [[ -n "$admin_later" ]]; then
       printf '  3. Créez l'"'"'administrateur :\n     %s\n' "$admin_later"
     elif [[ -n "$admin_email" ]]; then
@@ -440,7 +791,9 @@ EOF
 main() {
   mode="" url="" ipv4="" ipv6="" tunnel=false admin_email="" acme_email="" acme_ca=""
   version="" image="" source_dir="" install_docker=false assume_yes=false
-  label="" src="" existing="" admin_later=""
+  label="" src="" existing="" admin_later="" exposure="" http_port=80 reconfigure=false
+  # Copie installée (deployops-reconfigure) : reconfiguration seulement.
+  if [[ "${0##*/}" == "${RECONFIGURE_BIN##*/}" ]]; then reconfigure=true; fi
   tunnel_token="${DEPLOYOPS_TUNNEL_TOKEN:-}"
   admin_password="${DEPLOYOPS_ADMIN_PASSWORD:-}"
 
@@ -451,6 +804,8 @@ main() {
       --ipv4) ipv4="${2:-}"; shift ;;
       --ipv6) ipv6="${2:-}"; shift ;;
       --tunnel) tunnel=true ;;
+      --exposure) exposure="${2:-}"; shift ;;
+      --reconfigure) reconfigure=true ;;
       --admin-email) admin_email="${2:-}"; shift ;;
       --acme-email) acme_email="${2:-}"; shift ;;
       --acme-ca) acme_ca="${2:-}"; shift ;;
@@ -468,11 +823,20 @@ main() {
     interactive=true
   fi
   [[ -z "$acme_ca" || "$acme_ca" =~ ^https?://[^[:space:]|]+$ ]] || die "--acme-ca : URL attendue"
+  if $tunnel; then
+    [[ -z "$exposure" || "$exposure" == cloudflare-tunnel ]] || die "--tunnel et --exposure $exposure sont incompatibles"
+    exposure=cloudflare-tunnel
+  fi
+  [[ -z "$exposure" || " ${EXPOSURES[*]} " == *" $exposure "* ]] || die "--exposure : lan, direct ou cloudflare-tunnel"
 
   tmp="$(mktemp -d)"
   trap 'status=$?; rm -rf -- "${tmp:?}"; if ((status != 0)); then printf "\n%s%s%s\n" "$red" "L'"'"'installation n'"'"'a pas abouti. Corrigez la cause indiquée, puis relancez le script." "$reset" >&2; fi' EXIT
 
-  printf '\n  %sDeployOps%s  %sinstallation et mise à jour%s\n' "$bold" "$reset" "$dim" "$reset"
+  if $reconfigure; then
+    printf '\n  %sDeployOps%s  %sreconfiguration de l'"'"'exposition%s\n' "$bold" "$reset" "$dim" "$reset"
+  else
+    printf '\n  %sDeployOps%s  %sinstallation et mise à jour%s\n' "$bold" "$reset" "$dim" "$reset"
+  fi
 
   # ---------------------------------------------------------------- Vérifications
   [[ "$(id -u)" == 0 ]] || die "lancez ce script en root : curl … | sudo bash"
@@ -494,6 +858,12 @@ main() {
       die "une installation $existing existe déjà : changer de mode n'est pas pris en charge"
     fi
     mode="$existing"
+  elif $reconfigure; then
+    die "aucune installation de DeployOps à reconfigurer ($COMPOSE_DIR, $ETC_DIR) : installez-la d'abord"
+  fi
+  # Mise à jour : l'exposition enregistrée est conservée, sans question.
+  if [[ -n "$existing" ]] && ! $reconfigure; then
+    if [[ "$mode" == compose ]]; then keep_exposure "$COMPOSE_DIR/.env"; else keep_exposure "$NATIVE_ENV"; fi
   fi
 
   if [[ -z "$mode" ]]; then
@@ -535,7 +905,9 @@ main() {
   ((${docker_version%%.*} >= 25)) || die "Docker $docker_version : la version 25 ou plus récente est requise"
   docker compose version >/dev/null 2>&1 || die "le plugin Docker Compose v2 est requis (paquet docker-compose-plugin)"
   docker buildx version >/dev/null 2>&1 || die "le plugin buildx est requis (paquet docker-buildx-plugin)"
-  log "Docker $docker_version, Compose $(docker compose version --short | sed 's/^v//') et buildx présents."
+  local compose_version
+  compose_version="$(docker compose version --short | sed 's/^v//')"
+  log "Docker $docker_version, Compose $compose_version et buildx présents."
 
   # BuildKit rootless (ADR-008) a besoin des espaces de noms utilisateur non
   # privilégiés, que certaines distributions restreignent.
@@ -551,66 +923,35 @@ main() {
     log "Espaces de noms utilisateur autorisés pour BuildKit rootless ($userns_conf)."
   fi
 
-  # ---------------------------------------------------------------- Configuration
-  if [[ -z "$existing" ]]; then
+  # ---------------------------------------------------------------- Exposition et configuration
+  # Première installation ou reconfiguration : mode choisi parmi trois,
+  # indépendants (ADR-017) ; jamais Cloudflare Tunnel sans le choisir.
+  if [[ -z "$existing" ]] || $reconfigure; then
+    local suggested
+    suggested="$(default_exposure)"
+    if $reconfigure && [[ -z "$exposure$url" ]] && ! $tunnel; then
+      if [[ "$mode" == compose ]]; then suggested="$(exposure_of "$COMPOSE_DIR/.env")"; else suggested="$(exposure_of "$NATIVE_ENV")"; fi
+    fi
+    if [[ -z "$exposure" ]]; then
+      if $interactive; then choose_exposure "$suggested"; else exposure="$suggested"; fi
+    fi
     step "Configuration"
-    if [[ -z "$url" ]]; then
-      ask url "Adresse de la console (ex. https://deploy.example.com)"
-    fi
-    url="${url%/}"
-    [[ "$url" =~ ^https://[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$ ]] ||
-      die "adresse de la console attendue sous la forme https://deploy.example.com (--url)"
+    log "Exposition : $(exposure_label "$exposure")"
+    configure_exposure
+  fi
+  # La surcharge compose.lan.yaml (balise !override) demande Compose 2.24.4.
+  if [[ "$mode" == compose && "$exposure" == lan ]] &&
+    [[ "$(printf '%s\n' 2.24.4 "$compose_version" | sort -V | head -n 1)" != 2.24.4 ]]; then
+    die "Docker Compose $compose_version : le mode lan requiert la version 2.24.4 ou plus récente (paquet docker-compose-plugin)"
+  fi
 
-    if ! $tunnel && [[ -z "$ipv4$ipv6" ]] && $interactive; then
-      log "Exposition : directe (ports 80 et 443 ouverts) ou Cloudflare Tunnel (homelab, aucun port ouvert)."
-      if ! confirm "Le serveur est-il joignable directement depuis Internet ?"; then
-        tunnel=true
-      fi
-    fi
+  if $reconfigure; then
+    reconfigure_install
+    summary
+    return 0
+  fi
 
-    if $tunnel; then
-      if [[ -z "$tunnel_token" ]]; then
-        ask tunnel_token "Jeton du tunnel (Cloudflare Zero Trust → Networks → Tunnels)"
-      fi
-      [[ -n "$tunnel_token" ]] || die "jeton du tunnel requis (variable DEPLOYOPS_TUNNEL_TOKEN)"
-      [[ "$tunnel_token" =~ ^[A-Za-z0-9+/=_.-]+$ ]] || die "jeton du tunnel invalide"
-      ipv4="" ipv6=""
-    else
-      local detected
-      if [[ -z "$ipv4" && -z "$ipv6" ]]; then
-        detected="$(route_src -4 1.1.1.1)"
-        if [[ -n "$detected" ]] && ! is_private_ipv4 "$detected"; then
-          ipv4="$detected"
-        fi
-        ask ipv4 "Adresse IPv4 publique du serveur (vers laquelle pointent les domaines)" "$ipv4"
-        detected="$(route_src -6 2606:4700:4700::1111)"
-        if [[ "$detected" =~ ^[23][0-9a-fA-F]{3}: ]]; then
-          ipv6="$detected"
-        fi
-      fi
-      [[ -n "$ipv4$ipv6" ]] ||
-        die "adresse publique introuvable : --ipv4 (ou --tunnel derrière une box sans port ouvert)"
-      [[ -z "$ipv4" || "$ipv4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "IPv4 invalide : $ipv4"
-      [[ -z "$ipv6" || "$ipv6" =~ ^[0-9a-fA-F:]+$ ]] || die "IPv6 invalide : $ipv6"
-      if [[ -n "$ipv4" ]] && is_private_ipv4 "$ipv4"; then
-        warn "$ipv4 est une adresse privée : les domaines doivent pointer vers l'adresse publique du serveur."
-      fi
-      if [[ -z "$acme_email" ]]; then
-        ask acme_email "E-mail de contact Let's Encrypt (facultatif)"
-      fi
-      # Traefik doit pouvoir ouvrir les ports 80 et 443.
-      if command -v ss >/dev/null 2>&1; then
-        local port
-        for port in 80 443; do
-          if ss -Hltn "sport = :$port" 2>/dev/null | grep -q .; then
-            die "le port $port est déjà utilisé : Traefik en a besoin. Arrêtez le service qui l'occupe."
-          fi
-        done
-      fi
-    fi
-    [[ -z "$acme_email" || "$acme_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] ||
-      die "e-mail Let's Encrypt invalide : $acme_email"
-
+  if [[ -z "$existing" ]]; then
     if [[ -z "$admin_email" ]]; then
       ask admin_email "E-mail de l'administrateur (connexion à la console)"
     fi
@@ -618,12 +959,14 @@ main() {
       die "e-mail de l'administrateur invalide : $admin_email"
 
     log "Console : $url"
-    if $tunnel; then
-      log "Exposition : Cloudflare Tunnel (aucun port ouvert)"
-    else
-      log "Exposition : directe, ports 80 et 443 (${ipv4}${ipv4:+${ipv6:+ et }}${ipv6})"
-    fi
+    case "$exposure" in
+      lan) log "Réseau local : port $http_port sur $ipv4 seulement, aucun port 443, aucun Cloudflare" ;;
+      direct) log "Ports 80 et 443 (${ipv4}${ipv4:+${ipv6:+ et }}${ipv6})" ;;
+      cloudflare-tunnel) log "Cloudflare Tunnel : aucun port entrant" ;;
+    esac
     log "Administrateur : ${admin_email:-à créer plus tard}"
+  else
+    log "Exposition conservée : $(exposure_label "$exposure")"
   fi
 
   # ---------------------------------------------------------------- Version et image
@@ -691,4 +1034,7 @@ main() {
   summary
 }
 
-main "$@"
+# Chargé par les tests (DEPLOYOPS_INSTALL_LIB=1) : fonctions seules.
+if [[ "${DEPLOYOPS_INSTALL_LIB:-}" != 1 ]]; then
+  main "$@"
+fi

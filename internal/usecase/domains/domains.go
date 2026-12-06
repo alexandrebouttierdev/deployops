@@ -73,6 +73,10 @@ type Options struct {
 	// Tunnel (ADR-016). Domains are plain HTTP, without certificate nor
 	// managed DNS records.
 	ExternalHTTPS bool
+	// LAN: DeployOps is only reachable from the local network (ADR-017).
+	// Domains are plain HTTP, without public certificate nor managed DNS
+	// records; they resolve through the local DNS.
+	LAN bool
 }
 
 // Deps are the collaborators of the use case.
@@ -216,7 +220,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, appID uuid.UUID
 	d.TLS = in.TLS
 	if d.TLS == "" {
 		switch {
-		case s.opts.ExternalHTTPS:
+		case s.opts.ExternalHTTPS, s.opts.LAN:
 			d.TLS = route.TLSNone
 		case route.IsWildcard(host):
 			d.TLS = route.TLSDNS01
@@ -510,9 +514,13 @@ func writeError(err error) error {
 	return err
 }
 
-// validate applies the rules of the exposure mode (ADR-011, ADR-016).
+// validate applies the rules of the exposure mode (ADR-011, ADR-016,
+// ADR-017).
 func (s *Service) validate(d route.Domain) error {
-	if s.opts.ExternalHTTPS {
+	switch {
+	case s.opts.LAN:
+		return d.ValidateLAN()
+	case s.opts.ExternalHTTPS:
 		return d.ValidateExternalHTTPS()
 	}
 	return d.Validate()

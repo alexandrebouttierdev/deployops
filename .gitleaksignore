@@ -1,0 +1,7 @@
+# Alertes Gitleaks examinées et écartées (make security-scan), une empreinte
+# par ligne : commit:fichier:règle:ligne.
+#
+# Faux jeton Cloudflare Tunnel du test scripts/test/install-exposure.sh, au
+# format JWT, remplacé par « jeton-de-test » au commit suivant : aucune valeur
+# réelle, rien à révoquer.
+57ed42fd2bd9d12339fcb1d7765dc072491dfdf2:scripts/test/install-exposure.sh:generic-api-key:70

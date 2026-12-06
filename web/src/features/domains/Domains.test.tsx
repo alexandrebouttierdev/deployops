@@ -143,6 +143,36 @@ describe("Domains panel", () => {
     expect(JSON.parse(init?.body as string)).toMatchObject({ hostname: "*.preview.example.com", tls: "none", redirect_https: false, manage_dns: false });
   });
 
+  it("on the local network, adds a plain HTTP domain without certificate nor Cloudflare", async () => {
+    const fetchMock = mockApi({
+      // A domain created in direct mode before the switch keeps its certificate in base: served in HTTP.
+      ...appRoutes([domain(primaryId, "shop.lan", { is_primary: true })]),
+      "GET /api/v1/platform": () => jsonResponse(200, { exposure: "lan" }),
+      [`POST /api/v1/applications/${appId}/environments/production/domains`]: () =>
+        jsonResponse(201, domain(wwwId, "*.preview.lan", { tls: "none", redirect_https: false, certificate: null })),
+    });
+    const { user } = renderRoute(`/applications/${appId}`);
+    const panel = await screen.findByRole("region", { name: "Domaines" });
+    expect(await within(panel).findByRole("link", { name: /shop\.lan/ })).toHaveAttribute("href", "http://shop.lan");
+    expect(within(panel).getByText("HTTP, réseau local")).toBeInTheDocument();
+    expect(within(panel).queryByText(/Cloudflare/)).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /certificat/i })).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Ajouter un domaine" }));
+    expect(within(panel).queryByLabelText("Certificat")).not.toBeInTheDocument();
+    expect(within(panel).queryByLabelText("Fournisseur DNS")).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/enregistrements A\/AAAA/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/HTTPS/)).not.toBeInTheDocument();
+    expect(within(panel).getByText(/DNS du réseau local/)).toBeInTheDocument();
+    // A wildcard needs no DNS-01 challenge: no certificate at all.
+    await user.type(within(panel).getByLabelText("Nom de domaine"), "*.preview.lan");
+    await user.click(within(panel).getByRole("button", { name: "Ajouter" }));
+
+    await waitFor(() => { expect(callsTo(fetchMock, "POST", `/api/v1/applications/${appId}/environments/production/domains`)).toHaveLength(1); });
+    const [init] = callsTo(fetchMock, "POST", `/api/v1/applications/${appId}/environments/production/domains`);
+    expect(JSON.parse(init?.body as string)).toMatchObject({ hostname: "*.preview.lan", tls: "none", redirect_https: false, manage_dns: false });
+  });
+
   it("shows server conflicts and runs domain actions", async () => {
     const fetchMock = mockApi({
       ...appRoutes([domain(primaryId, "shop.example.com", { is_primary: true }), domain(wwwId, "www.example.com")]),

@@ -47,8 +47,8 @@ type Dependencies struct {
 	WebhookLimiter Limiter
 	// PublicURL is the external URL of DeployOps, used to show webhook URLs.
 	PublicURL string
-	// Exposure is the exposure mode of the platform (ADR-016): "direct" or
-	// "cloudflare-tunnel"; empty means "direct".
+	// Exposure is the exposure mode of the platform (ADR-016, ADR-017):
+	// "lan", "direct" or "cloudflare-tunnel"; empty means "direct".
 	Exposure string
 	// TrustedProxies lists the IPs/CIDRs allowed to set forwarding headers.
 	TrustedProxies []string

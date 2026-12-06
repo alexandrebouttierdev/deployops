@@ -117,6 +117,49 @@ func TestRenderCoreConsoleHTTPOnly(t *testing.T) {
 	}
 }
 
+// On the local network (ADR-017), the console is served in HTTP and may be
+// named by an IPv4 address or a single-label local name.
+func TestRenderCoreConsoleLAN(t *testing.T) {
+	got, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", API: true, Console: "192.168.1.28", ConsoleHTTPOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "core-console-lan.yaml", got)
+	if _, err := Validate(got, mount); err != nil {
+		t.Fatalf("generated file does not validate: %v", err)
+	}
+	for _, absent := range []string{"websecure", "certResolver", "redirect"} {
+		if strings.Contains(string(got), absent) {
+			t.Errorf("%s in a console of the local network:\n%s", absent, got)
+		}
+	}
+	for _, host := range []string{"deployops", "deployops.lan"} {
+		c, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", Console: host, ConsoleHTTPOnly: true})
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		if _, err := Validate(c, mount); err != nil {
+			t.Fatalf("%s does not validate: %v", host, err)
+		}
+	}
+	// An IP address or a single label is never accepted in HTTPS (no
+	// public certificate) nor on another router than the console's.
+	for _, host := range []string{"192.168.1.28", "deployops"} {
+		if _, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", Console: host}); err == nil {
+			t.Errorf("HTTPS console %s accepted", host)
+		}
+	}
+	bad := strings.Replace(string(got), `"deployops-console-http"`, `"dop-app-http"`, 1)
+	if _, err := Validate([]byte(bad), mount); err == nil {
+		t.Error("IP address accepted on an application router")
+	}
+	for _, c := range []string{"0.0.0.0", "*.lan", "192.168.1.28:80"} {
+		if _, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", Console: c, ConsoleHTTPOnly: true}); err == nil {
+			t.Errorf("console %q accepted", c)
+		}
+	}
+}
+
 func TestValidateRejectsForeignResolver(t *testing.T) {
 	got, err := RenderCore(Core{ACMEUpstream: "http://deployops-api:8080", Console: "deploy.example.com"})
 	if err != nil {

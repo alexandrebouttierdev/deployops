@@ -40,13 +40,14 @@ func Domains(cfg config.Config, pool *pgxpool.Pool, queue domains.Queue, logger 
 		Logger:       logger.With("component", "domains"),
 	}, domains.Options{
 		ExpectedAddrs: cfg.Routing.PublicAddrs, ReservedHosts: reserved, ExternalHTTPS: cfg.Routing.ExternalHTTPS(),
+		LAN: cfg.Routing.LAN(),
 	})
 }
 
 // DNSProviders builds the DNS provider use case.
 func DNSProviders(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, logger *slog.Logger) *dnsproviders.Service {
 	return dnsproviders.NewService(postgres.NewDNSProviders(pool), postgres.NewDomains(pool),
-		cloudflare.New(cfg.Routing.CloudflareAPIURL), keys, cfg.Routing.PublicAddrs, logger.With("component", "dns"), nil)
+		cloudflare.New(cfg.Routing.CloudflareAPIURL), keys, cfg.Routing.RecordAddrs(), logger.With("component", "dns"), nil)
 }
 
 // Routing builds the Traefik projection (Worker only): it creates the
@@ -65,7 +66,9 @@ func Routing(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, lo
 	if r.TraefikContainer != "" {
 		networks = traefikNetworks{c: docker.Client{Bin: cfg.Deploy.DockerBin}, container: r.TraefikContainer}
 	}
-	core := traefik.Core{ACMEUpstream: r.ACMEUpstream, API: true, ConsoleHTTPOnly: r.ExternalHTTPS()}
+	// Console in HTTP behind Cloudflare Tunnel (ADR-016) and on the local
+	// network (ADR-017).
+	core := traefik.Core{ACMEUpstream: r.ACMEUpstream, API: true, ConsoleHTTPOnly: r.ExternalHTTPS() || r.LAN()}
 	if r.ConsoleRoute {
 		if u, err := url.Parse(cfg.PublicURL); err == nil {
 			core.Console = u.Hostname()
@@ -74,7 +77,10 @@ func Routing(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyring, lo
 	proxy := traefikProxy{store: store, core: core}
 	svc := routing.NewService(postgres.NewDomains(pool), postgres.NewApplications(pool), keys, proxy, networks,
 		logger.With("component", "routing"), nil)
-	if r.ExternalHTTPS() {
+	switch {
+	case r.LAN():
+		svc.WithPlainHTTP()
+	case r.ExternalHTTPS():
 		svc.WithExternalHTTPS()
 	}
 	return svc, nil
@@ -101,6 +107,8 @@ func Certificates(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyrin
 	return certificates.NewService(deps, certificates.Options{
 		DirectoryURL: r.ACMEDirectoryURL, Email: r.ACMEEmail, RenewBefore: r.ACMERenewBefore,
 		HTTP01Enabled: r.ACMEUpstream != "",
+		// No public CA reaches a server of the local network (ADR-017).
+		Disabled: r.LAN(),
 	}), nil
 }
 
