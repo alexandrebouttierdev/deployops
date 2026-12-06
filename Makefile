@@ -211,12 +211,20 @@ openapi-lint: ## Valide api/openapi.yaml (Redocly, règles recommandées)
 
 GOVULNCHECK_VERSION := v1.9.0
 GITLEAKS_IMAGE      := zricethezav/gitleaks:v8.30.1
+# osv-scanner : dépendances Go et npm contre la base OSV. Index
+# multi-architecture de la v2.7.1, épinglé par digest. L'image embarque Go :
+# l'analyse d'appels Go (active par défaut) ne fait échouer que les
+# vulnérabilités atteignables, comme govulncheck. Réseau requis (api.osv.dev,
+# proxy Go).
+OSV_SCANNER_IMAGE   := ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
 
 .PHONY: security-scan
-security-scan: ## govulncheck (code atteignable), Gitleaks (tout l'historique), pnpm audit
+security-scan: ## govulncheck (code atteignable), Gitleaks (tout l'historique), pnpm audit, osv-scanner (base OSV)
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 	$(DOCKER) run --rm --network none -v "$(CURDIR):/repo:ro" $(GITLEAKS_IMAGE) git /repo --redact=100 --no-banner --exit-code 1
 	cd $(WEB_DIR) && $(PNPM) audit
+	$(DOCKER) run --rm -v "$(CURDIR):/repo:ro" $(OSV_SCANNER_IMAGE) scan source \
+		--lockfile /repo/go.mod --lockfile /repo/$(WEB_DIR)/pnpm-lock.yaml
 
 ## ---------------------------------------------------------------- Global
 

@@ -1,0 +1,45 @@
+name: Sécurité hebdomadaire
+
+# Rejoue `make security-scan` (govulncheck, Gitleaks, pnpm audit,
+# osv-scanner) chaque semaine sur la branche par défaut, et à la demande :
+# une vulnérabilité publiée après le dernier commit est ainsi signalée sans
+# attendre le push suivant. Les mêmes contrôles tournent à chaque push et pull
+# request dans le job « Sécurité du dépôt » de ci.yml.
+on:
+  schedule:
+    - cron: "17 5 * * 1" # lundi, 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-weekly
+  cancel-in-progress: true
+
+jobs:
+  repository-security:
+    name: Sécurité du dépôt (hebdomadaire)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Tout l'historique : Gitleaks analyse chaque commit.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: govulncheck, Gitleaks, pnpm audit et osv-scanner
+        run: make security-scan
