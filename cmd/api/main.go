@@ -176,7 +176,7 @@ func run() error {
 		GitConnections: gitConnections,
 		Applications:   wiring.Applications(pool, gitConnections, logger),
 		EnvVars:        envVars,
-		Deployments:    wiring.Pipeline(cfg, pool, gitConnections, envVars, tasks, nil, nil, logger),
+		Deployments:    wiring.Pipeline(cfg, pool, nil, gitConnections, envVars, tasks, nil, nil, logger),
 		Domains:        wiring.Domains(cfg, pool, tasks, logger),
 		DNSProviders:   wiring.DNSProviders(cfg, pool, keys, logger),
 		Notifications:  wiring.Notifications(cfg, pool, nil, keys, logger),

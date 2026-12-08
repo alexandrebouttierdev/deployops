@@ -120,3 +120,13 @@ critères ◐ dépendent de services externes (GitHub, Cloudflare, Let's Encrypt
 de production) et sont testés contre des doubles fidèles ou l'autorité de
 test de Let's Encrypt : la [validation sur VM](#validation-sur-vm), avec un
 vrai domaine, les confirme avant la première release stable.
+
+## Publication de la release
+
+Une fois la validation sur VM terminée, vérifiez que la CI est verte sur le
+commit candidat dans `main`. Publiez la release avec un tag `v…` pointant
+sur ce même commit. Le workflow Pages publie le site et les scripts de ce
+tag après avoir vérifié l'archive GitHub. Si l'environnement GitHub Pages
+restreint les déploiements, autorisez les tags de release dans ses réglages.
+Sur une VM jetable, exécutez ensuite la commande d'installation publique
+et vérifiez le commit annoncé par l'installateur et l'accès à la console.

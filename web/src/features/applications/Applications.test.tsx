@@ -37,6 +37,11 @@ const connection = {
 };
 
 const webhookInfo = { provider: "github", configured: false, secret_updated_at: null, path: `/api/v1/webhooks/github/${appId}`, url: null, deliveries: [] };
+const branchPath = `/api/v1/git-connections/${connId}/repositories/42/branches`;
+const paginatedBranches = {
+  [`GET ${branchPath}`]: () => jsonResponse(200, { items: [{ name: "develop", commit_sha: "a", protected: false }], next_page: 2 }),
+  [`GET ${branchPath}?per_page=100&page=2`]: () => jsonResponse(200, { items: [{ name: "main", commit_sha: "b", protected: true }], next_page: null }),
+};
 
 describe("Applications list", () => {
   it("lists, searches and paginates", async () => {
@@ -71,6 +76,27 @@ describe("Applications list", () => {
 });
 
 describe("New application", () => {
+  it("preselects the default branch when it is loaded from the second page", async () => {
+    mockApi({
+      "GET /api/v1/git-connections": () => jsonResponse(200, { items: [connection] }),
+      [`GET /api/v1/git-connections/${connId}/repositories`]: () =>
+        jsonResponse(200, { items: [{ external_id: "42", full_name: "acme/api", default_branch: "main", web_url: "https://x", private: false, updated_at: "2026-12-01T00:00:00Z" }], next_page: null }),
+      ...paginatedBranches,
+    });
+    const { user } = renderRoute("/applications/new");
+
+    await user.selectOptions(await screen.findByLabelText("Connexion Git"), await screen.findByRole("option", { name: /octocat/ }));
+    await user.selectOptions(screen.getByLabelText("Dépôt"), await screen.findByRole("option", { name: "acme/api" }));
+    const more = await screen.findByRole("button", { name: "Charger plus de branches" });
+    await user.click(screen.getByRole("checkbox", { name: "Staging" }));
+    await user.selectOptions(screen.getByLabelText("Branche Staging"), "develop");
+    await user.click(more);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Branche Production")).toHaveValue("main");
+    });
+    expect(screen.getByLabelText("Branche Staging")).toHaveValue("develop");
+  });
+
   it("picks a repository and branches, then creates the application", async () => {
     const fetchMock = mockApi({
       "GET /api/v1/git-connections": () => jsonResponse(200, { items: [connection] }),
@@ -155,6 +181,20 @@ describe("New application", () => {
 describe("Application detail", () => {
   const base = `/api/v1/applications/${appId}`;
 
+  it("selects a branch from the second page when editing an environment", async () => {
+    mockApi({
+      [`GET ${base}`]: () => jsonResponse(200, { ...app, environments: [{ ...app.environments[0], branch: "develop" }] }),
+      ...paginatedBranches,
+    });
+    const { user } = renderRoute(`/applications/${appId}`);
+
+    const panel = await screen.findByRole("region", { name: "Environnements" });
+    await user.click(within(panel).getByRole("button", { name: "Modifier" }));
+    await user.click(await within(panel).findByRole("button", { name: "Charger plus de branches" }));
+    await user.selectOptions(within(panel).getByLabelText("Branche suivie"), await within(panel).findByRole("option", { name: "main" }));
+    expect(within(panel).getByLabelText("Branche suivie")).toHaveValue("main");
+  });
+
   it("never shows secret values and sends new ones once", async () => {
     let vars = [
       { key: "DB_PASSWORD", value: null, is_secret: true, updated_at: "2026-12-02T10:00:00Z" },
@@ -203,13 +243,30 @@ describe("Application detail", () => {
     });
     const { user } = renderRoute(`/applications/${appId}`);
 
-    expect(await screen.findByText(`${window.location.origin}${webhookInfo.path}`)).toBeInTheDocument();
+    expect(await screen.findByDisplayValue(`${window.location.origin}${webhookInfo.path}`)).toBeInTheDocument();
     expect(screen.getByText(/Un push déclenche le déploiement de : Production \(main\)/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Générer le secret" }));
 
-    expect(await screen.findByText("c0ffee")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("c0ffee")).toBeInTheDocument();
     expect(screen.getByText("Copiez ce secret maintenant : il ne sera plus affiché.")).toBeInTheDocument();
     expect(await screen.findByText("Configuré")).toBeInTheDocument();
+  });
+
+  it("selects the webhook URL when the clipboard is unavailable on LAN", async () => {
+    const url = `http://192.168.1.12${webhookInfo.path}`;
+    mockApi({
+      "GET /api/v1/platform": () => jsonResponse(200, { exposure: "lan" }),
+      [`GET ${base}`]: () => jsonResponse(200, app),
+      [`GET ${base}/webhook`]: () => jsonResponse(200, { ...webhookInfo, url }),
+    });
+    const { user } = renderRoute(`/applications/${appId}`);
+    vi.spyOn(navigator, "clipboard", "get").mockReturnValue(undefined as unknown as Clipboard);
+
+    await user.click(await screen.findByRole("button", { name: "Sélectionner l'URL du webhook" }));
+    const input = screen.getByDisplayValue<HTMLInputElement>(url);
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(url.length);
   });
 
   it("deletes after typing the slug", async () => {

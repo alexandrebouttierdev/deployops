@@ -294,18 +294,46 @@ valid_lan_url() {
   fi
 }
 
-# port_free PORT : aucun service n'écoute sur PORT (vrai sans ss).
+# port_free PORT ADRESSE : ignore les seules écoutes du Traefik existant.
+# Une adresse vide signifie que Docker publiera le port sur toutes les interfaces.
 port_free() {
+  local port="$1" address="${2:-}" listener host bindings=""
   command -v ss >/dev/null 2>&1 || return 0
-  ! ss -Hltn "sport = :$1" 2>/dev/null | grep -q .
+  if [[ -n "$existing" ]]; then
+    bindings="$(docker port deployops-traefik 2>/dev/null | awk '{ print $3 }' || true)"
+  fi
+  while read -r listener; do
+    [[ -n "$listener" ]] || continue
+    host="${listener%:*}"
+    case "$host" in
+      '*')
+        # ss affiche « * » pour certaines écoutes IPv6.
+        listener="[::]:$port"
+        ;;
+      0.0.0.0 | '[::]' | '::') ;;
+      *)
+        [[ -z "$address" || "$host" == "$address" ]] || continue
+        ;;
+    esac
+    grep -Fxq -- "$listener" <<<"$bindings" || return 1
+  done < <(ss -Hltn "sport = :$port" 2>/dev/null | awk '{ print $4 }')
+}
+
+# En Compose, l'API garde un port de diagnostic distinct sur le loopback,
+# y compris à la première installation avant que son conteneur l'occupe.
+lan_port_free() {
+  local port="$1" address="$2" api_port=""
+  if [[ "${mode:-compose}" == compose && "$address" == 127.0.0.1 ]]; then
+    if [[ -f "$COMPOSE_DIR/.env" ]]; then api_port="$(env_get "$COMPOSE_DIR/.env" API_PORT)"; fi
+    [[ "$port" != "${api_port:-8080}" ]] || return 1
+  fi
+  port_free "$port" "$address"
 }
 
 # configure_exposure : questions et vérifications du mode « exposure », choisi
 # avant ; renseigne url, ipv4, ipv6, http_port, acme_email et tunnel_token.
-# Les ports ne sont vérifiés qu'à la première installation : ensuite, le
-# Traefik de DeployOps les occupe déjà.
 configure_exposure() {
-  local detected port
+  local detected port candidate suggestion="" https_binding=""
   http_port=80
   case "$exposure" in
     lan)
@@ -333,8 +361,14 @@ configure_exposure() {
         die "adresse de la console attendue sous la forme http://192.168.1.28 ou http://deployops.lan (--url)"
       port="$(console_port "$url")"
       http_port="$((10#${port:-80}))"
-      if [[ -z "$existing" ]] && ! port_free "$http_port"; then
-        die "le port $http_port est déjà utilisé : Traefik en a besoin. Arrêtez le service qui l'occupe, ou choisissez un autre port (--url http://$ipv4:8080)."
+      if ! lan_port_free "$http_port" "$ipv4"; then
+        for candidate in 8080 8081 8088 18080; do
+          if lan_port_free "$candidate" "$ipv4"; then
+            suggestion=" Par exemple : --url http://$(console_host "$url"):$candidate."
+            break
+          fi
+        done
+        die "le port $http_port est déjà utilisé sur $ipv4 : choisissez un autre port pour Traefik.$suggestion"
       fi
       return 0
       ;;
@@ -356,9 +390,7 @@ configure_exposure() {
     [[ -n "$tunnel_token" ]] || die "jeton du tunnel requis (variable DEPLOYOPS_TUNNEL_TOKEN)"
     [[ "$tunnel_token" =~ ^[A-Za-z0-9+/=_.-]+$ ]] || die "jeton du tunnel invalide"
     ipv4="" ipv6=""
-    return 0
-  fi
-
+  else
   tunnel_token=""
   if [[ -z "$ipv4" && -z "$ipv6" ]]; then
     detected="$(route_src -4 1.1.1.1)"
@@ -383,12 +415,16 @@ configure_exposure() {
   fi
   [[ -z "$acme_email" || "$acme_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] ||
     die "e-mail Let's Encrypt invalide : $acme_email"
-  # Traefik doit pouvoir ouvrir les ports 80 et 443.
-  if [[ -z "$existing" ]]; then
-    for port in 80 443; do
-      port_free "$port" || die "le port $port est déjà utilisé : Traefik en a besoin. Arrêtez le service qui l'occupe."
-    done
   fi
+  port_free 80 || die "le port 80 est déjà utilisé : Traefik en a besoin. Arrêtez le service qui l'occupe."
+  if [[ "${mode:-compose}" == compose && -f "$COMPOSE_DIR/.env" ]]; then
+    https_binding="$(env_get "$COMPOSE_DIR/.env" HTTPS_PORT)"
+  fi
+  https_binding="${https_binding:-443}"
+  local https_address=""
+  if [[ "$https_binding" == *:* ]]; then https_address="${https_binding%:*}"; fi
+  port_free "${https_binding##*:}" "$https_address" ||
+    die "le port ${https_binding##*:} est déjà utilisé : Traefik en a besoin. Arrêtez le service qui l'occupe."
 }
 
 # write_exposure_compose FICHIER RÉPERTOIRE : enregistre le mode dans le .env
@@ -489,13 +525,47 @@ resolve_commit() {
   fetch -H 'Accept: application/vnd.github.sha' "$API/commits/$1" 2>/dev/null
 }
 
+select_install_version() {
+  local requested="$1" response="$2" status tag
+  if [[ -n "$requested" ]]; then
+    printf '%s\n' "$requested"
+    return
+  fi
+  if status="$(fetch --output "$response" --write-out '%{http_code}' "$API/releases/latest")"; then
+    tag="$(sed -nE 's/^[[:space:]]*\{?[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._\/-]+)".*/\1/p' "$response")"
+    [[ "$tag" =~ ^[A-Za-z0-9._/-]+$ ]] ||
+      die "réponse GitHub inattendue pour la dernière release : réessayez ou indiquez --version"
+    printf '%s\n' "$tag"
+  elif [[ "$status" == 404 ]]; then
+    # Un 404 peut aussi indiquer un dépôt inaccessible. Vérifier que la
+    # liste publique des releases répond avant de choisir dev.
+    fetch --output "$response" "$API/releases?per_page=1" ||
+      die "impossible de confirmer l’absence de release GitHub : réessayez ou indiquez --version"
+    warn "aucune release stable publiée : installation de la branche de développement (dev)." >&2
+    printf 'dev\n'
+  else
+    die "impossible de récupérer la dernière release GitHub (HTTP ${status:-000}) : réessayez ou indiquez --version"
+  fi
+}
+
+download_install_source() {
+  local commit="$1" workdir="$2" archive="$2/src.tar.gz"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "commit GitHub invalide"
+  fetch "https://codeload.github.com/$REPO/tar.gz/$commit" -o "$archive" ||
+    die "téléchargement du commit $commit impossible"
+  tar -tzf "$archive" | awk '$0 ~ /^\// || $0 ~ /(^|\/)\.\.(\/|$)/ { bad = 1 } END { exit bad }' ||
+    die "archive du code source inattendue"
+  mkdir "$workdir/src"
+  tar -xzf "$archive" -C "$workdir/src" --strip-components=1 --no-same-owner
+}
+
 # ------------------------------------------------------------------ Mode Docker Compose
 
 compose_install() {
-  local env="$COMPOSE_DIR/.env"
+  local env="$COMPOSE_DIR/.env" draft="$COMPOSE_DIR/.initializing.env"
   dc() { docker compose --project-directory "$COMPOSE_DIR" "$@"; }
 
-  if [[ -n "$existing" ]]; then
+  if ! $first_install; then
     step "Sauvegarde avant mise à jour"
     quietly "$tmp/backup.log" dc up -d --wait postgres || die "PostgreSQL ne démarre pas"
     quietly "$tmp/backup.log" "$COMPOSE_DIR/backup.sh" backup || die "la sauvegarde a échoué : mise à jour annulée"
@@ -512,8 +582,9 @@ compose_install() {
   fi
 
   if [[ -z "$existing" ]]; then
-    install -m 0600 "$COMPOSE_DIR/env.example" "$env"
-    write_exposure_compose "$env" "$COMPOSE_DIR"
+    install -m 0600 "$COMPOSE_DIR/env.example" "$draft"
+    write_exposure_compose "$draft" "$COMPOSE_DIR"
+    mv -f -- "$draft" "$env"
   fi
   env_set "$env" DEPLOYOPS_IMAGE "$image"
   # Mots de passe, clé de chiffrement, groupe Docker, répertoire de données.
@@ -527,7 +598,7 @@ compose_install() {
   fi
   log "Services en marche."
 
-  if [[ -z "$existing" && -n "$admin_email" ]]; then
+  if $first_install && [[ -n "$admin_email" ]]; then
     step "Administrateur $admin_email"
     if [[ -n "$admin_password" ]]; then
       printf '%s\n' "$admin_password" | dc run --rm -T --no-deps api deployops-api create-admin --email "$admin_email" 2>&1 | sed -e '/^ *Container /d' -e 's/^/    /'
@@ -542,15 +613,15 @@ compose_install() {
 # ------------------------------------------------------------------ Mode natif (systemd)
 
 native_install() {
-  local pw="" key id api_addr
+  local pw="" key id api_addr draft="$ETC_DIR/.initializing.env"
   export DEBIAN_FRONTEND=noninteractive
 
-  if [[ -n "$existing" ]]; then
+  if ! $first_install; then
     step "Sauvegarde avant mise à jour"
     install -m 0755 "$src/deploy/backup.sh" /usr/local/bin/deployops-backup
     quietly "$tmp/backup.log" env DEPLOYOPS_MODE=native deployops-backup backup || die "la sauvegarde a échoué : mise à jour annulée"
     log "Archive dans /var/backups/deployops."
-  else
+  elif [[ -z "$existing" ]]; then
     step "PostgreSQL et Redis (paquets de la distribution)"
     apt-get update -qq
     apt-get install -y -qq postgresql redis-server openssl >/dev/null
@@ -617,11 +688,12 @@ native_install() {
   fi
 
   if [[ -z "$existing" ]]; then
-    install -m 0600 "$src/deploy/systemd/deployops.env.example" "$NATIVE_ENV"
+    install -m 0600 "$src/deploy/systemd/deployops.env.example" "$draft"
     key="$(deployops-api generate-encryption-key)"
-    env_set "$NATIVE_ENV" DEPLOYOPS_DATABASE_URL "postgres://deployops:$pw@127.0.0.1:5432/deployops?sslmode=disable"
-    env_set "$NATIVE_ENV" DEPLOYOPS_ENCRYPTION_KEY "$key"
-    write_exposure_native "$NATIVE_ENV" "$ETC_DIR"
+    env_set "$draft" DEPLOYOPS_DATABASE_URL "postgres://deployops:$pw@127.0.0.1:5432/deployops?sslmode=disable"
+    env_set "$draft" DEPLOYOPS_ENCRYPTION_KEY "$key"
+    write_exposure_native "$draft" "$ETC_DIR"
+    mv -f -- "$draft" "$NATIVE_ENV"
     log "Configuration : $NATIVE_ENV (0600, root)."
   fi
   install_reconfigure "$src"
@@ -646,7 +718,7 @@ native_install() {
   fi
   log "Services en marche."
 
-  if [[ -z "$existing" && -n "$admin_email" ]]; then
+  if $first_install && [[ -n "$admin_email" ]]; then
     step "Administrateur $admin_email"
     # deployops.env n'est lisible que par root : il est lu en root, puis
     # create-admin tourne sous l'utilisateur deployops.
@@ -664,49 +736,111 @@ native_install() {
 
 # ------------------------------------------------------------------ Reconfiguration
 
-# reconfigure_install : applique le mode « exposure » à l'installation
-# existante et redémarre ce qui en dépend. Données, secrets et image ne
-# changent pas.
-reconfigure_install() {
-  local api_addr units
-  step "Configuration"
+restart_exposure() {
+  local requested="$1" out="$2"
+  local units=(deployops-traefik deployops-api deployops-worker)
   if [[ "$mode" == compose ]]; then
-    [[ -f "$COMPOSE_DIR/compose.lan.yaml" ]] ||
-      die "$COMPOSE_DIR/compose.lan.yaml absent : mettez d'abord DeployOps à jour (relancez la commande d'installation)"
-    write_exposure_compose "$COMPOSE_DIR/.env" "$COMPOSE_DIR"
-    log "Enregistrée dans $COMPOSE_DIR/.env."
-    step "Redémarrage"
-    dc() { docker compose --project-directory "$COMPOSE_DIR" "$@"; }
     # cloudflared n'est plus dans un profil actif : retiré explicitement.
-    if [[ "$exposure" != cloudflare-tunnel ]]; then
+    if [[ "$requested" != cloudflare-tunnel ]]; then
       docker ps -aq --filter label=com.docker.compose.project=deployops --filter label=com.docker.compose.service=cloudflared |
-        xargs -r docker rm -f >/dev/null
+        xargs -r docker rm -f >/dev/null || return 1
     fi
-    if ! quietly "$tmp/up.log" dc up -d --wait --remove-orphans; then
+    if ! quietly "$out" dc up -d --wait --remove-orphans; then
       dc ps -a >&2 || true
-      die "les services n'ont pas redémarré : sudo docker compose --project-directory $COMPOSE_DIR logs"
+      return 1
     fi
   else
-    write_exposure_native "$NATIVE_ENV" "$ETC_DIR"
-    log "Enregistrée dans $NATIVE_ENV."
-    step "Redémarrage"
-    units=(deployops-traefik deployops-api deployops-worker)
-    systemctl daemon-reload
-    if [[ "$exposure" == cloudflare-tunnel ]]; then
-      systemctl enable --quiet deployops-cloudflared
+    systemctl daemon-reload || return 1
+    if [[ "$requested" == cloudflare-tunnel ]]; then
+      systemctl enable --quiet deployops-cloudflared || return 1
       units+=(deployops-cloudflared)
     elif [[ -f /etc/systemd/system/deployops-cloudflared.service ]]; then
-      systemctl disable --now --quiet deployops-cloudflared 2>/dev/null || true
+      systemctl disable --now --quiet deployops-cloudflared || return 1
     fi
-    systemctl restart "${units[@]}"
-    api_addr="$(env_get "$NATIVE_ENV" DEPLOYOPS_API_ADDR)"
-    if ! (wait_for "API" 180 http_ok "http://${api_addr:-172.31.250.1:8080}/ready"); then
+    if ! quietly "$out" systemctl restart "${units[@]}"; then
       systemctl --no-pager status "${units[@]}" >&2 || true
-      die "l'API ne répond pas (journalctl -u deployops-api -e)"
+      return 1
     fi
   fi
-  log "Services en marche."
 }
+
+# Vérifie la route de la console via Traefik sans dépendre du DNS ni du
+# certificat public, qui peut n'être provisionné qu'après la bascule.
+console_ready() {
+  local host scheme=http address=127.0.0.1 port=80 binding=""
+  host="$(console_host "$url")"
+  case "$exposure" in
+    lan) address="$ipv4"; port="$http_port" ;;
+    direct)
+      scheme=https
+      if [[ "$mode" == compose ]]; then binding="$(env_get "$target/.env" HTTPS_PORT)"; fi
+      binding="${binding:-443}"
+      port="${binding##*:}"
+      if [[ "$binding" == *:* ]]; then address="${binding%:*}"; fi
+      if [[ "$address" == 0.0.0.0 ]]; then address=127.0.0.1; fi
+      if [[ "$address" == '[::]' ]]; then address='[::1]'; fi
+      ;;
+  esac
+  local status
+  status="$(curl -ksS --noproxy '*' --max-time 4 --resolve "$host:$port:$address" \
+    -o /dev/null -w '%{http_code}' "$scheme://$host:$port/ready")" || return 1
+  [[ "$status" == 200 ]]
+}
+
+restore_exposure() {
+  local file
+  for file in "${previous_files[@]}"; do
+    if [[ -f "$backup_dir/$file" ]]; then
+      cp -p -- "$backup_dir/$file" "$target/$file" || return 1
+    else
+      rm -f -- "$target/$file" || return 1
+    fi
+  done
+  restart_exposure "$previous_exposure" "$tmp/rollback.log"
+}
+
+# Le sous-shell conserve le trap de nettoyage de l'installateur appelant.
+reconfigure_install() (
+  target="$1"
+  if [[ "$mode" == compose ]]; then
+    [[ -f "$target/compose.lan.yaml" ]] ||
+      die "$target/compose.lan.yaml absent : mettez d'abord DeployOps à jour (relancez la commande d'installation)"
+    previous_files=(.env)
+    dc() { docker compose --project-directory "$target" "$@"; }
+  else
+    previous_files=(deployops.env traefik.env cloudflared.env)
+  fi
+  previous_exposure="$(exposure_of "$target/${previous_files[0]}")"
+  backup_dir="$(mktemp -d "$target/.reconfigure.XXXXXX")"
+  for file in "${previous_files[@]}"; do
+    if [[ -f "$target/$file" ]]; then cp -p -- "$target/$file" "$backup_dir/"; fi
+  done
+  trap '
+    status=$?
+    trap - EXIT HUP INT TERM
+    if ((status == 0)); then
+      rm -rf -- "${backup_dir:?}"
+    elif restore_exposure; then
+      rm -rf -- "${backup_dir:?}"
+      warn "La configuration précédente a été restaurée et les services relancés."
+    else
+      warn "Le retour à la configuration précédente a échoué. Les réglages sauvegardés sont dans $backup_dir."
+    fi
+    exit "$status"
+  ' EXIT
+  trap 'exit 1' HUP INT TERM
+
+  step "Configuration"
+  if [[ "$mode" == compose ]]; then
+    write_exposure_compose "$target/.env" "$target"
+  else
+    write_exposure_native "$target/deployops.env" "$target"
+  fi
+  step "Redémarrage"
+  restart_exposure "$exposure" "$tmp/up.log" || die "les services n'ont pas redémarré"
+  wait_for "console via Traefik" 120 console_ready
+  log "Services en marche."
+)
 
 # ------------------------------------------------------------------ Récapitulatif
 
@@ -732,7 +866,7 @@ EOF
   printf '%s\n' "$reset"
   if $reconfigure; then
     printf '  %sDeployOps est reconfiguré%s.\n\n' "$bold" "$reset"
-  elif [[ -n "$existing" ]]; then
+  elif ! $first_install; then
     printf '  %sDeployOps est à jour%s (%s).\n\n' "$bold" "$reset" "$label"
   else
     printf '  %sDeployOps est installé%s (%s).\n\n' "$bold" "$reset" "$label"
@@ -762,7 +896,7 @@ EOF
     esac
   fi
 
-  if [[ -z "$existing" ]]; then
+  if $first_install; then
     printf '\n  %sÀ faire maintenant%s\n' "$bold" "$reset"
     printf '  1. %sCopiez DEPLOYOPS_ENCRYPTION_KEY hors du serveur%s (%s) :\n' "$yellow" "$reset" "$config"
     printf '     sans elle, les secrets sont irrécupérables, même avec une sauvegarde.\n'
@@ -789,6 +923,7 @@ EOF
 # un tube (curl | bash), le script est ainsi entièrement chargé avant de
 # s'exécuter, et aucune commande ne peut en consommer la suite.
 main() {
+  local first_install=false install_dir marker
   mode="" url="" ipv4="" ipv6="" tunnel=false admin_email="" acme_email="" acme_ca=""
   version="" image="" source_dir="" install_docker=false assume_yes=false
   label="" src="" existing="" admin_later="" exposure="" http_port=80 reconfigure=false
@@ -878,6 +1013,14 @@ main() {
     fi
   fi
   [[ "$mode" == compose || "$mode" == native ]] || die "--mode : compose ou native"
+  if [[ "$mode" == compose ]]; then install_dir="$COMPOSE_DIR"; else install_dir="$ETC_DIR"; fi
+  marker="$install_dir/.installation-incomplete"
+  if [[ -z "$existing" || -f "$marker" ]]; then
+    first_install=true
+    if $reconfigure; then
+      die "installation inachevée : relancez install.sh avant de changer son exposition"
+    fi
+  fi
   if [[ "$mode" == native ]]; then
     [[ -d /run/systemd/system ]] || die "le mode natif requiert systemd comme gestionnaire de services"
     command -v apt-get >/dev/null 2>&1 ||
@@ -946,24 +1089,28 @@ main() {
   fi
 
   if $reconfigure; then
-    reconfigure_install
+    reconfigure_install "$install_dir"
     summary
     return 0
   fi
 
-  if [[ -z "$existing" ]]; then
+  if $first_install; then
     if [[ -z "$admin_email" ]]; then
       ask admin_email "E-mail de l'administrateur (connexion à la console)"
     fi
     [[ -z "$admin_email" || "$admin_email" =~ ^[^[:space:]@\']+@[^[:space:]@\']+\.[^[:space:]@\']+$ ]] ||
       die "e-mail de l'administrateur invalide : $admin_email"
 
-    log "Console : $url"
-    case "$exposure" in
-      lan) log "Réseau local : port $http_port sur $ipv4 seulement, aucun port 443, aucun Cloudflare" ;;
-      direct) log "Ports 80 et 443 (${ipv4}${ipv4:+${ipv6:+ et }}${ipv6})" ;;
-      cloudflare-tunnel) log "Cloudflare Tunnel : aucun port entrant" ;;
-    esac
+    if [[ -z "$existing" ]]; then
+      log "Console : $url"
+      case "$exposure" in
+        lan) log "Réseau local : port $http_port sur $ipv4 seulement, aucun port 443, aucun Cloudflare" ;;
+        direct) log "Ports 80 et 443 (${ipv4}${ipv4:+${ipv6:+ et }}${ipv6})" ;;
+        cloudflare-tunnel) log "Cloudflare Tunnel : aucun port entrant" ;;
+      esac
+    else
+      log "Reprise de l'installation ; configuration et secrets conservés."
+    fi
     log "Administrateur : ${admin_email:-à créer plus tard}"
   else
     log "Exposition conservée : $(exposure_label "$exposure")"
@@ -985,13 +1132,7 @@ main() {
     fi
   else
     step "Version"
-    if [[ -z "$version" ]]; then
-      version="$(fetch "$API/releases/latest" 2>/dev/null | sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true)"
-      if [[ -z "$version" ]]; then
-        version=dev
-        warn "aucune release publiée : installation de la branche de développement (dev)."
-      fi
-    fi
+    version="$(select_install_version "$version" "$tmp/release.json")"
     [[ "$version" =~ ^[A-Za-z0-9._/-]+$ ]] || die "--version invalide : $version"
     local commit
     commit="$(resolve_commit "$version" || true)"
@@ -1002,12 +1143,7 @@ main() {
       label="${version//\//-}-${commit:0:7}"
     fi
     log "DeployOps $label (commit ${commit:0:12})"
-    fetch "https://codeload.github.com/$REPO/tar.gz/$commit" -o "$tmp/src.tar.gz"
-    # Aucun chemin absolu ni remontée hors du répertoire de l'archive.
-    tar -tzf "$tmp/src.tar.gz" | awk '$0 ~ /^\// || $0 ~ /(^|\/)\.\.(\/|$)/ { bad = 1 } END { exit bad }' ||
-      die "archive du code source inattendue"
-    mkdir "$tmp/src"
-    tar -xzf "$tmp/src.tar.gz" -C "$tmp/src" --strip-components=1 --no-same-owner
+    download_install_source "$commit" "$tmp"
     src="$tmp/src"
   fi
 
@@ -1026,11 +1162,16 @@ main() {
   fi
 
   # ---------------------------------------------------------------- Installation
+  if $first_install; then
+    install -d -m 0750 "$install_dir"
+    install -m 0600 /dev/null "$marker"
+  fi
   if [[ "$mode" == compose ]]; then
     compose_install
   else
     native_install
   fi
+  if $first_install; then rm -f -- "$marker"; fi
   summary
 }
 

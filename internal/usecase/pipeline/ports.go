@@ -27,7 +27,7 @@ type Store interface {
 	SetImage(ctx context.Context, id uuid.UUID, ref, digest string, at time.Time) error
 	SetCommitMessage(ctx context.Context, id uuid.UUID, msg string, at time.Time) error
 	SetCompose(ctx context.Context, id uuid.UUID, compose string, at time.Time) error
-	Touch(ctx context.Context, id uuid.UUID, at time.Time) error
+	Touch(ctx context.Context, id uuid.UUID, at time.Time) (cancelRequested bool, err error)
 	UpdateStep(ctx context.Context, id uuid.UUID, name deployment.StepName, st deployment.StepStatus, errorSummary string, at time.Time) error
 	CloseOpenSteps(ctx context.Context, id uuid.UUID, st deployment.StepStatus, at time.Time) error
 	RequestCancel(ctx context.Context, id uuid.UUID, at time.Time) (deployment.Status, error)
@@ -137,6 +137,7 @@ type Routing interface {
 // Queue enqueues and cancels Worker tasks.
 type Queue interface {
 	EnqueueDeployment(ctx context.Context, id uuid.UUID) error
+	RequeueDeployment(ctx context.Context, id uuid.UUID) (bool, error)
 	CancelDeployment(ctx context.Context, id uuid.UUID) error
 	EnqueueDelivery(ctx context.Context, id uuid.UUID) error
 }

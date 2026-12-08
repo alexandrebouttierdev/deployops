@@ -55,6 +55,11 @@ func deploymentTaskID(id uuid.UUID) string { return TypeDeploymentRun + ":" + id
 // failure is final and visible (ADR-009). Queuing a pending run again is a
 // no-op.
 func (c *Client) EnqueueDeployment(ctx context.Context, id uuid.UUID) error {
+	_, err := c.enqueueDeployment(ctx, id)
+	return err
+}
+
+func (c *Client) enqueueDeployment(ctx context.Context, id uuid.UUID) (bool, error) {
 	_, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeDeploymentRun, []byte(id.String())),
 		asynq.TaskID(deploymentTaskID(id)),
 		asynq.Queue(QueueDefault),
@@ -62,12 +67,41 @@ func (c *Client) EnqueueDeployment(ctx context.Context, id uuid.UUID) error {
 		asynq.Timeout(DeploymentTimeout),
 	)
 	if errors.Is(err, asynq.ErrTaskIDConflict) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("enqueue deployment %s: %w", id, err)
+		return false, fmt.Errorf("enqueue deployment %s: %w", id, err)
 	}
-	return nil
+	return true, nil
+}
+
+// RequeueDeployment restores the task of a deployment that is still queued
+// in PostgreSQL. Asynq moves archived tasks to pending atomically.
+func (c *Client) RequeueDeployment(ctx context.Context, id uuid.UUID) (bool, error) {
+	enqueued, err := c.enqueueDeployment(ctx, id)
+	if enqueued || err != nil {
+		return enqueued, err
+	}
+	taskID := deploymentTaskID(id)
+	info, err := c.i.GetTaskInfo(QueueDefault, taskID)
+	if errors.Is(err, asynq.ErrTaskNotFound) {
+		return false, nil // the existing task finished
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect deployment task %s: %w", id, err)
+	}
+	if info.State != asynq.TaskStateArchived {
+		return false, nil
+	}
+	if err := c.i.RunTask(QueueDefault, taskID); err != nil {
+		// Another reconciler may have moved the task after our inspection.
+		current, checkErr := c.i.GetTaskInfo(QueueDefault, taskID)
+		if errors.Is(checkErr, asynq.ErrTaskNotFound) || (checkErr == nil && current.State != asynq.TaskStateArchived) {
+			return false, nil
+		}
+		return false, fmt.Errorf("restore archived deployment task %s: %w", id, err)
+	}
+	return true, nil
 }
 
 // CancelDeployment cancels the context of a running pipeline task.

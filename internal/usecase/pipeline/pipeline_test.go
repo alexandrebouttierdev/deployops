@@ -304,6 +304,58 @@ func TestCancelRunning(t *testing.T) {
 	}
 }
 
+type cancelBeforeClaimStore struct {
+	Store
+}
+
+func (s cancelBeforeClaimStore) Transition(ctx context.Context, id uuid.UUID, from, to deployment.Status, summary string, at time.Time) error {
+	if from == deployment.Queued && to == deployment.Preparing {
+		if _, err := s.Store.RequestCancel(ctx, id, at); err != nil {
+			return err
+		}
+	}
+	return s.Store.Transition(ctx, id, from, to, summary, at)
+}
+
+func TestCancelBetweenReadAndClaim(t *testing.T) {
+	f := newFixture(t)
+	f.svc.store = cancelBeforeClaimStore{Store: f.store}
+	d := f.manual(t)
+	if err := f.svc.Run(t.Context(), d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.get(t, d.ID); got.Status != deployment.Cancelled || got.StartedAt != nil || f.engine.buildCount() != 0 {
+		t.Fatalf("cancelled before claim: status=%s started=%v builds=%d", got.Status, got.StartedAt, f.engine.buildCount())
+	}
+}
+
+func TestCancelRunningWhenQueueSignalFails(t *testing.T) {
+	f := newFixture(t)
+	f.queue.cancelErr = errors.New("Redis unavailable")
+	f.svc.opts.Heartbeat = 10 * time.Millisecond
+	f.engine.buildBlock = make(chan struct{})
+	d := f.manual(t)
+
+	done := make(chan error, 1)
+	go func() { done <- f.svc.Run(t.Context(), d.ID) }()
+	waitFor(t, func() bool { return f.engine.buildCount() == 1 })
+	if _, err := f.svc.Cancel(t.Context(), dev, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not observe the recorded cancellation")
+	}
+	got := f.get(t, d.ID)
+	if got.Status != deployment.Cancelled || stepStatuses(got)[deployment.StepBuild] != deployment.StepCancelled {
+		t.Fatalf("cancelled run = %s %v", got.Status, stepStatuses(got))
+	}
+}
+
 func TestWorkerShutdownFailsDeployment(t *testing.T) {
 	f := newFixture(t)
 	f.engine.buildBlock = make(chan struct{})

@@ -57,6 +57,14 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	lockPool, err := postgres.NewPool(ctx, postgres.Options{
+		URL:      cfg.Database.URL.Reveal(),
+		MaxConns: cfg.Worker.LockPoolMaxConns,
+	})
+	if err != nil {
+		return err
+	}
+	defer lockPool.Close()
 
 	rdb := queue.NewRedisClient(queue.RedisOptions{
 		Addr:     cfg.Redis.Addr,
@@ -115,7 +123,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, notifier, logger)
+	deployments := wiring.Pipeline(cfg, pool, lockPool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, notifier, logger)
 	dockerClient := docker.Client{Bin: cfg.Deploy.DockerBin, Builder: cfg.Deploy.Builder}
 	if a := cfg.Deploy.BuildkitAddr; a != "" {
 		if err := dockerClient.EnsureBuilder(ctx, a); err != nil {

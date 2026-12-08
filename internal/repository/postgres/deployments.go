@@ -18,13 +18,22 @@ import (
 
 // Deployments persists deployments, their steps and logs.
 type Deployments struct {
-	pool *pgxpool.Pool
-	q    *sqlcgen.Queries
+	pool     *pgxpool.Pool
+	lockPool *pgxpool.Pool
+	q        *sqlcgen.Queries
 }
 
 // NewDeployments returns the deployment repository.
 func NewDeployments(pool *pgxpool.Pool) *Deployments {
-	return &Deployments{pool: pool, q: sqlcgen.New(pool)}
+	return &Deployments{pool: pool, lockPool: pool, q: sqlcgen.New(pool)}
+}
+
+// WithLockPool uses a separate pool for the worker's long-lived advisory locks.
+func (r Deployments) WithLockPool(pool *pgxpool.Pool) *Deployments {
+	if pool != nil {
+		r.lockPool = pool
+	}
+	return &r
 }
 
 func nullUUID(id uuid.UUID) uuid.NullUUID { return uuid.NullUUID{UUID: id, Valid: id != uuid.Nil} }
@@ -167,9 +176,10 @@ func (r *Deployments) SetCompose(ctx context.Context, id uuid.UUID, compose stri
 	return wrap("set compose", r.q.SetDeploymentCompose(ctx, sqlcgen.SetDeploymentComposeParams{ID: id, ComposeFile: compose, At: at}))
 }
 
-// Touch records progress (heartbeat for the reconciler).
-func (r *Deployments) Touch(ctx context.Context, id uuid.UUID, at time.Time) error {
-	return wrap("touch deployment", r.q.TouchDeployment(ctx, sqlcgen.TouchDeploymentParams{ID: id, At: at}))
+// Touch records progress and reports a persisted cancellation.
+func (r *Deployments) Touch(ctx context.Context, id uuid.UUID, at time.Time) (bool, error) {
+	requested, err := r.q.TouchDeployment(ctx, sqlcgen.TouchDeploymentParams{ID: id, At: at})
+	return requested, wrap("touch deployment", err)
 }
 
 // UpdateStep changes the state of a step.
@@ -253,13 +263,14 @@ func (r *Deployments) RetainedDigests(ctx context.Context, keep int) (map[string
 // whole pipeline, waiting if another deployment holds it. The returned
 // function releases it.
 func (r *Deployments) Lock(ctx context.Context, appID uuid.UUID, env application.Environment) (func(), error) {
-	conn, err := r.pool.Acquire(ctx)
+	conn, err := r.lockPool.Acquire(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("acquire connection: %w", err)
 	}
 	params := sqlcgen.LockDeploymentTargetParams{ApplicationID: appID.String(), Environment: string(env)}
 	if err := sqlcgen.New(conn).LockDeploymentTarget(ctx, params); err != nil {
-		conn.Release()
+		// If cancellation raced with acquisition, the session may hold the lock.
+		discardLockConnection(conn)
 		return nil, fmt.Errorf("lock deployment target: %w", err)
 	}
 	return func() {
@@ -267,11 +278,17 @@ func (r *Deployments) Lock(ctx context.Context, appID uuid.UUID, env application
 		uctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := sqlcgen.New(conn).UnlockDeploymentTarget(uctx, sqlcgen.UnlockDeploymentTargetParams(params)); err != nil {
-			// Closing the connection releases a session lock for sure.
-			_ = conn.Conn().Close(uctx)
+			discardLockConnection(conn)
+			return
 		}
 		conn.Release()
 	}, nil
+}
+
+func discardLockConnection(conn *pgxpool.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = conn.Hijack().Close(ctx)
 }
 
 // NextLogSeq returns the last sequence number used by a deployment.

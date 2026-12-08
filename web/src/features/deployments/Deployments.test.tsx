@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { callsTo, errorResponse, jsonResponse, mockApi, renderRoute, userWith } from "@/test/render";
+import { useDeploymentLogs } from "./api";
 
 const appId = "1d3c8a9e-0000-4000-8000-0000000000bb";
 const depId = "7a6b3c2d-0000-4000-8000-0000000000cc";
@@ -107,25 +108,34 @@ describe("Deployment page", () => {
     expect(callsTo(fetchMock, "POST", `/api/v1/deployments/${depId}/cancel`)).toHaveLength(1);
   });
 
-  it("redeploys a successful version after confirmation", async () => {
+  it("starts the redeployment's logs from the beginning after confirmation", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const newId = "7a6b3c2d-0000-4000-8000-0000000000dd";
-    mockApi({
+    const log = { step: "deploy", stream: "stdout", created_at: "2026-12-02T10:00:01Z" };
+    const fetchMock = mockApi({
       [`GET /api/v1/deployments/${depId}`]: () =>
         jsonResponse(200, deployment("succeeded", { image_ref: "deployops/mon-api:6dcb09b5b578-7a6b3c2d", image_digest: "sha256:" + "a".repeat(64), compose_file: "name: \"dop-mon-api-production\"\n" })),
-      [`GET /api/v1/deployments/${depId}/logs`]: () => jsonResponse(200, { items: [] }),
+      [`GET /api/v1/deployments/${depId}/logs`]: () => jsonResponse(200, { items: [{ ...log, seq: 42, line: "Ancienne version" }] }),
       [`POST /api/v1/deployments/${depId}/redeploy`]: () => jsonResponse(202, deployment("queued", { id: newId, trigger: "redeploy" })),
       [`GET /api/v1/deployments/${newId}`]: () => jsonResponse(200, deployment("queued", { id: newId, trigger: "redeploy" })),
       [`GET /api/v1/deployments/${newId}/logs`]: () => jsonResponse(200, { items: [] }),
+      [`GET /api/v1/deployments/${newId}/logs?after=0`]: () => jsonResponse(200, { items: [{ ...log, seq: 1, line: "Nouvelle version" }] }),
     });
     const { user, router } = renderRoute(`/deployments/${depId}`);
 
     expect(await screen.findByText("sha256:" + "a".repeat(64))).toBeInTheDocument();
     expect(screen.getByText(/dop-mon-api-production/)).toBeInTheDocument();
+    expect(await screen.findByText("Ancienne version")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Redéployer cette version" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/deployments/${newId}`);
     });
+    await waitFor(() => {
+      const firstLogRequest = fetchMock.mock.calls.find(([url]) => url.includes(`/deployments/${newId}/logs?`));
+      expect(firstLogRequest?.[0]).toBe(`/api/v1/deployments/${newId}/logs?after=0`);
+    });
+    expect(await screen.findByText("Nouvelle version")).toBeInTheDocument();
+    expect(screen.queryByText("Ancienne version")).not.toBeInTheDocument();
   });
 
   it("explains an unknown deployment", async () => {
@@ -133,6 +143,30 @@ describe("Deployment page", () => {
     renderRoute(`/deployments/${depId}`);
     expect(await screen.findByRole("heading", { name: "Déploiement introuvable" })).toBeInTheDocument();
   });
+});
+
+it("aborts a previous deployment's log request and discards a late response", async () => {
+  const newId = "7a6b3c2d-0000-4000-8000-0000000000dd";
+  const log = { seq: 1, step: "deploy", stream: "stdout", created_at: "2026-12-02T10:00:01Z" };
+  let replyToOldRequest: (response: Response) => void = () => undefined;
+  const oldResponse = new Promise<Response>((resolve) => { replyToOldRequest = resolve; });
+  const fetchMock = mockApi({
+    [`GET /api/v1/deployments/${depId}/logs`]: () => oldResponse,
+    [`GET /api/v1/deployments/${newId}/logs?after=0`]: () => jsonResponse(200, { items: [{ ...log, line: "Nouvelle version" }] }),
+  });
+  const { result, rerender } = renderHook(({ id }) => useDeploymentLogs(id, false), { initialProps: { id: depId } });
+  const [oldRequest] = callsTo(fetchMock, "GET", `/api/v1/deployments/${depId}/logs`);
+
+  rerender({ id: newId });
+  expect(oldRequest?.signal?.aborted).toBe(true);
+  await waitFor(() => {
+    expect(result.current.lines.map((line) => line.line)).toEqual(["Nouvelle version"]);
+  });
+  await act(async () => {
+    replyToOldRequest(jsonResponse(200, { items: [{ ...log, line: "Ancienne version" }] }));
+    await oldResponse;
+  });
+  expect(result.current.lines.map((line) => line.line)).toEqual(["Nouvelle version"]);
 });
 
 describe("Deployments panel", () => {
