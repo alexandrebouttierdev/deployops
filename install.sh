@@ -1054,15 +1054,20 @@ main() {
 
   # BuildKit rootless (ADR-008) a besoin des espaces de noms utilisateur non
   # privilégiés, que certaines distributions restreignent.
+  # sysctl -p renvoie un échec sur Ubuntu 24.04 même quand la clé est
+  # appliquée, et set -e arrêterait alors l'installation sans message.
+  # sysctl -w est la forme qui réussit sur ces systèmes.
   local userns_conf=/etc/sysctl.d/60-deployops-userns.conf
   if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
-    echo 'kernel.apparmor_restrict_unprivileged_userns=0' >>"$userns_conf"
-    sysctl -q -p "$userns_conf"
+    printf 'kernel.apparmor_restrict_unprivileged_userns = 0\n' >>"$userns_conf"
+    sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 ||
+      die "impossible d'autoriser les espaces de noms utilisateur (BuildKit rootless)"
     log "Espaces de noms utilisateur autorisés pour BuildKit rootless ($userns_conf)."
   fi
   if [[ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" == 0 ]]; then
-    echo 'kernel.unprivileged_userns_clone=1' >>"$userns_conf"
-    sysctl -q -p "$userns_conf"
+    printf 'kernel.unprivileged_userns_clone = 1\n' >>"$userns_conf"
+    sysctl -q -w kernel.unprivileged_userns_clone=1 ||
+      die "impossible d'autoriser les espaces de noms utilisateur (BuildKit rootless)"
     log "Espaces de noms utilisateur autorisés pour BuildKit rootless ($userns_conf)."
   fi
 

@@ -93,7 +93,11 @@ fi
 if PATH="$WORK/fail-start:$PATH" DEPLOYOPS_ADMIN_PASSWORD="$PASSWORD" NO_COLOR=1 bash -s -- "${args[@]}" <"$ROOT/install.sh" >"$WORK/interrupted.log" 2>&1; then
   fail "première installation interrompue signalée comme réussie"
 fi
-[[ -s "$CONFIG" ]] || fail "la panne s'est produite avant l'écriture de la configuration"
+if [[ ! -s "$CONFIG" ]]; then
+  echo "---- journal de l'installation interrompue ----" >&2
+  tail -n 80 "$WORK/interrupted.log" >&2 || true
+  fail "la panne s'est produite avant l'écriture de la configuration"
+fi
 grep -E '^(DEPLOYOPS_ENCRYPTION_KEY|DEPLOYOPS_DATABASE_URL|POSTGRES_PASSWORD|DEPLOYOPS_REDIS_PASSWORD)=' "$CONFIG" >"$WORK/bootstrap-secrets"
 
 step "Reprise de l'installation ($MODE)"
