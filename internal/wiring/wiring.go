@@ -38,9 +38,11 @@ func GitConnections(cfg config.Config, pool *pgxpool.Pool, keys *encryption.Keyr
 		logger.With("component", "git"), gitconn.Options{AllowInsecureHTTP: cfg.Git.AllowInsecureHTTP})
 }
 
-// Applications builds the application use case.
-func Applications(pool *pgxpool.Pool, gitConnections *gitconn.Service, logger *slog.Logger) *apps.Service {
-	return apps.NewService(postgres.NewApplications(pool), gitConnections, logger.With("component", "applications"), nil)
+// Applications builds the application use case. queue receives retirement
+// tasks; the worker adds the runtime and the deployment lock afterwards.
+func Applications(pool *pgxpool.Pool, gitConnections *gitconn.Service, logger *slog.Logger, queue apps.RetirementQueue) *apps.Service {
+	return apps.NewService(postgres.NewApplications(pool), gitConnections, logger.With("component", "applications"), nil).
+		WithRetirement(queue, nil, nil)
 }
 
 // EnvVars builds the environment variable use case.

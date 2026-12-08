@@ -24,6 +24,10 @@ const (
 	TypeCertificateIssue = "certificate:issue"
 	TypeDNSRecords       = "dns:records"
 	TypeDNSCleanup       = "dns:cleanup"
+	// Retirements stop Compose projects after an application or environment
+	// is deleted. Retries cover a Docker outage; reconciliation requeues
+	// tasks that were archived or lost.
+	TypeRuntimeRetirement = "runtime:retire"
 	// Notifications (ADR-013).
 	TypeNotificationSend = "notification:send"
 )
@@ -200,6 +204,46 @@ func (c *Client) EnqueueDNSCleanup(ctx context.Context) error {
 	if _, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeDNSCleanup, nil),
 		asynq.Queue(QueueLow), asynq.MaxRetry(8), asynq.Timeout(5*time.Minute)); err != nil {
 		return fmt.Errorf("enqueue dns cleanup: %w", err)
+	}
+	return nil
+}
+
+// EnqueueRetirement queues the cleanup of one retired target. Queuing an
+// existing task is a no-op, except an archived one, which is restored.
+func (c *Client) EnqueueRetirement(ctx context.Context, id uuid.UUID) error {
+	taskID := TypeRuntimeRetirement + ":" + id.String()
+	_, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeRuntimeRetirement, []byte(id.String())),
+		asynq.TaskID(taskID),
+		asynq.Queue(QueueDefault),
+		asynq.MaxRetry(8),
+		asynq.Timeout(5*time.Minute),
+	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) {
+		return c.runArchivedRetirement(taskID)
+	}
+	if err != nil {
+		return fmt.Errorf("enqueue retirement %s: %w", id, err)
+	}
+	return nil
+}
+
+func (c *Client) runArchivedRetirement(taskID string) error {
+	info, err := c.i.GetTaskInfo(QueueDefault, taskID)
+	if errors.Is(err, asynq.ErrTaskNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect retirement task %s: %w", taskID, err)
+	}
+	if info.State != asynq.TaskStateArchived {
+		return nil
+	}
+	if err := c.i.RunTask(QueueDefault, taskID); err != nil {
+		current, checkErr := c.i.GetTaskInfo(QueueDefault, taskID)
+		if errors.Is(checkErr, asynq.ErrTaskNotFound) || (checkErr == nil && current.State != asynq.TaskStateArchived) {
+			return nil
+		}
+		return fmt.Errorf("restore archived retirement task %s: %w", taskID, err)
 	}
 	return nil
 }

@@ -174,7 +174,7 @@ func run() error {
 		Auth:           authSvc,
 		Cookie:         httpapi.CookieConfig{Secure: cfg.Auth.CookieSecure},
 		GitConnections: gitConnections,
-		Applications:   wiring.Applications(pool, gitConnections, logger),
+		Applications:   wiring.Applications(pool, gitConnections, logger, tasks),
 		EnvVars:        envVars,
 		Deployments:    wiring.Pipeline(cfg, pool, nil, gitConnections, envVars, tasks, nil, nil, logger),
 		Domains:        wiring.Domains(cfg, pool, tasks, logger),

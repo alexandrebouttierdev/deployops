@@ -677,7 +677,7 @@ func (q *Queries) SetDeploymentImage(ctx context.Context, arg SetDeploymentImage
 
 const touchDeployment = `-- name: TouchDeployment :one
 UPDATE deployments SET updated_at = $2::timestamptz WHERE id = $1
-RETURNING cancel_requested_at IS NOT NULL AS cancel_requested
+RETURNING (cancel_requested_at IS NOT NULL)::boolean AS cancel_requested
 `
 
 type TouchDeploymentParams struct {
@@ -687,9 +687,9 @@ type TouchDeploymentParams struct {
 
 func (q *Queries) TouchDeployment(ctx context.Context, arg TouchDeploymentParams) (bool, error) {
 	row := q.db.QueryRow(ctx, touchDeployment, arg.ID, arg.At)
-	var cancelRequested bool
-	err := row.Scan(&cancelRequested)
-	return cancelRequested, err
+	var cancel_requested bool
+	err := row.Scan(&cancel_requested)
+	return cancel_requested, err
 }
 
 const transitionDeployment = `-- name: TransitionDeployment :execrows

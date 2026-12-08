@@ -151,6 +151,13 @@ func NewService(store Store, apps Applications, cipher Cipher, proxy Proxy, netw
 	return &Service{store: store, apps: apps, cipher: cipher, proxy: proxy, networks: networks, logger: logger, now: now}
 }
 
+// RemoveProject deletes the Traefik file of a Compose project.
+func (s *Service) RemoveProject(_ context.Context, project string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.proxy.RemoveSite(project)
+}
+
 // SyncEnvironment projects the domains of one application environment.
 func (s *Service) SyncEnvironment(ctx context.Context, t route.Target) error {
 	s.mu.Lock()

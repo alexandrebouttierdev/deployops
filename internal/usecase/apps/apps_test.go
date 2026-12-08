@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -26,7 +27,14 @@ var (
 )
 
 type memStore struct {
-	apps map[uuid.UUID]application.Application
+	apps         map[uuid.UUID]application.Application
+	retiringApps map[uuid.UUID]time.Time
+	retiringEnvs map[string]bool
+	retirements  map[uuid.UUID]application.Retirement
+}
+
+func envKey(id uuid.UUID, env application.Environment) string {
+	return id.String() + "/" + string(env)
 }
 
 func (m *memStore) CreateApplication(_ context.Context, app application.Application, conn uuid.UUID, repo git.Repository) (application.Application, error) {
@@ -41,18 +49,31 @@ func (m *memStore) CreateApplication(_ context.Context, app application.Applicat
 	return app, nil
 }
 
+func (m *memStore) visible(a application.Application) application.Application {
+	if t, ok := m.retiringApps[a.ID]; ok {
+		a.RetiringAt = &t
+	}
+	a.Environments = slices.DeleteFunc(slices.Clone(a.Environments), func(e application.EnvironmentConfig) bool {
+		return m.retiringEnvs[envKey(a.ID, e.Environment)]
+	})
+	return a
+}
+
 func (m *memStore) GetApplication(_ context.Context, id uuid.UUID) (application.Application, error) {
 	a, ok := m.apps[id]
 	if !ok {
 		return application.Application{}, application.ErrNotFound
 	}
-	return a, nil
+	return m.visible(a), nil
 }
 
 func (m *memStore) ListApplications(_ context.Context, f application.Filter) (application.List, error) {
 	var out application.List
 	for _, a := range m.apps {
-		out.Items = append(out.Items, a)
+		if _, retiring := m.retiringApps[a.ID]; retiring {
+			continue
+		}
+		out.Items = append(out.Items, m.visible(a))
 	}
 	out.Total = len(out.Items)
 	return out, nil
@@ -69,11 +90,112 @@ func (m *memStore) UpdateApplication(_ context.Context, app application.Applicat
 	return cur, nil
 }
 
-func (m *memStore) DeleteApplication(_ context.Context, id uuid.UUID) error {
-	if _, ok := m.apps[id]; !ok {
+func (m *memStore) remember(app application.Application, env application.Environment, at time.Time) application.Retirement {
+	item := application.Retirement{
+		ID: uuid.New(), ApplicationID: app.ID, Environment: env, Slug: app.Slug,
+		Project: application.ComposeProject(app.Slug, env), CreatedAt: at,
+	}
+	m.retiringEnvs[envKey(app.ID, env)] = true
+	m.retirements[item.ID] = item
+	return item
+}
+
+func (m *memStore) RequestApplicationRetirement(_ context.Context, id uuid.UUID, at time.Time) ([]application.Retirement, error) {
+	app, ok := m.apps[id]
+	if !ok {
+		return nil, application.ErrNotFound
+	}
+	if _, ok := m.retiringApps[id]; ok {
+		return nil, application.ErrNotFound
+	}
+	m.retiringApps[id] = at
+	var out []application.Retirement
+	for _, env := range app.Environments {
+		if m.retiringEnvs[envKey(id, env.Environment)] {
+			continue
+		}
+		out = append(out, m.remember(app, env.Environment, at))
+	}
+	if len(out) == 0 {
+		pending := false
+		for _, item := range m.retirements {
+			if item.ApplicationID == id {
+				pending = true
+				break
+			}
+		}
+		if !pending {
+			delete(m.apps, id)
+			delete(m.retiringApps, id)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) RequestEnvironmentRetirement(_ context.Context, id uuid.UUID, env application.Environment, at time.Time) (application.Retirement, error) {
+	app, ok := m.apps[id]
+	if !ok {
+		return application.Retirement{}, application.ErrNotFound
+	}
+	if _, ok := m.retiringApps[id]; ok {
+		return application.Retirement{}, application.ErrNotFound
+	}
+	var live []application.EnvironmentConfig
+	for _, e := range app.Environments {
+		if !m.retiringEnvs[envKey(id, e.Environment)] {
+			live = append(live, e)
+		}
+	}
+	found := slices.ContainsFunc(live, func(e application.EnvironmentConfig) bool { return e.Environment == env })
+	if !found {
+		return application.Retirement{}, application.ErrEnvironmentNotFound
+	}
+	if len(live) <= 1 {
+		return application.Retirement{}, application.ErrLastEnvironment
+	}
+	return m.remember(app, env, at), nil
+}
+
+func (m *memStore) GetRetirement(_ context.Context, id uuid.UUID) (application.Retirement, error) {
+	item, ok := m.retirements[id]
+	if !ok {
+		return application.Retirement{}, application.ErrNotFound
+	}
+	return item, nil
+}
+
+func (m *memStore) ListRetirements(context.Context) ([]application.Retirement, error) {
+	out := make([]application.Retirement, 0, len(m.retirements))
+	for _, item := range m.retirements {
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (m *memStore) FinishRetirement(_ context.Context, id uuid.UUID) error {
+	item, ok := m.retirements[id]
+	if !ok {
 		return application.ErrNotFound
 	}
-	delete(m.apps, id)
+	delete(m.retirements, id)
+	delete(m.retiringEnvs, envKey(item.ApplicationID, item.Environment))
+	app, ok := m.apps[item.ApplicationID]
+	if !ok {
+		return nil
+	}
+	app.Environments = slices.DeleteFunc(app.Environments, func(e application.EnvironmentConfig) bool {
+		return e.Environment == item.Environment
+	})
+	m.apps[app.ID] = app
+	for _, other := range m.retirements {
+		if other.ApplicationID == item.ApplicationID {
+			return nil
+		}
+	}
+	if _, retiring := m.retiringApps[item.ApplicationID]; retiring {
+		delete(m.apps, item.ApplicationID)
+		delete(m.retiringApps, item.ApplicationID)
+	}
 	return nil
 }
 
@@ -82,27 +204,13 @@ func (m *memStore) PutEnvironment(_ context.Context, id uuid.UUID, env applicati
 	if !ok {
 		return application.Application{}, application.ErrNotFound
 	}
+	if m.retiringEnvs[envKey(id, env.Environment)] {
+		return application.Application{}, application.ErrEnvironmentNotFound
+	}
 	a.Environments = slices.DeleteFunc(slices.Clone(a.Environments), func(e application.EnvironmentConfig) bool { return e.Environment == env.Environment })
 	a.Environments = append(a.Environments, env)
 	m.apps[id] = a
-	return a, nil
-}
-
-func (m *memStore) DeleteEnvironment(_ context.Context, id uuid.UUID, env application.Environment) error {
-	a, ok := m.apps[id]
-	if !ok {
-		return application.ErrNotFound
-	}
-	i := slices.IndexFunc(a.Environments, func(e application.EnvironmentConfig) bool { return e.Environment == env })
-	switch {
-	case i < 0:
-		return application.ErrEnvironmentNotFound
-	case len(a.Environments) == 1:
-		return application.ErrLastEnvironment
-	}
-	a.Environments = slices.Delete(slices.Clone(a.Environments), i, i+1)
-	m.apps[id] = a
-	return nil
+	return m.visible(a), nil
 }
 
 // fakeGit knows one repository with branches main and develop.
@@ -136,7 +244,12 @@ func (f *fakeGit) GetCommit(_ context.Context, _ string, ref string) (git.Commit
 }
 
 func newService() (*Service, *memStore, *fakeGit) {
-	store := &memStore{apps: map[uuid.UUID]application.Application{}}
+	store := &memStore{
+		apps:         map[uuid.UUID]application.Application{},
+		retiringApps: map[uuid.UUID]time.Time{},
+		retiringEnvs: map[string]bool{},
+		retirements:  map[uuid.UUID]application.Retirement{},
+	}
 	g := &fakeGit{}
 	return NewService(store, g, slog.New(slog.NewTextHandler(io.Discard, nil)), func() time.Time { return t0 }), store, g
 }
@@ -319,6 +432,172 @@ func TestDelete(t *testing.T) {
 	}
 	if e, ok := apperror.As(svc.Delete(ctx, dev, app.ID)); !ok || e.Kind != apperror.KindNotFound {
 		t.Fatal("second delete must be not found")
+	}
+}
+
+type fakeRuntime struct {
+	calls   []string
+	stopErr error
+}
+
+func (f *fakeRuntime) RemoveRoutes(_ context.Context, project string) error {
+	f.calls = append(f.calls, "routes "+project)
+	return nil
+}
+
+func (f *fakeRuntime) StopProject(_ context.Context, project string) error {
+	if f.stopErr != nil {
+		err := f.stopErr
+		f.stopErr = nil
+		return err
+	}
+	f.calls = append(f.calls, "stop "+project)
+	return nil
+}
+
+type fakeRetirementQueue struct{ ids []uuid.UUID }
+
+func (f *fakeRetirementQueue) EnqueueRetirement(_ context.Context, id uuid.UUID) error {
+	f.ids = append(f.ids, id)
+	return nil
+}
+
+type fakeLocks struct{ keys []string }
+
+func (f *fakeLocks) Lock(_ context.Context, id uuid.UUID, env application.Environment) (func(), error) {
+	f.keys = append(f.keys, envKey(id, env))
+	return func() {}, nil
+}
+
+func TestRetirementKeepsTheSlugUntilTheProjectsStop(t *testing.T) {
+	svc, store, _ := newService()
+	ctx := context.Background()
+	app, err := svc.Create(ctx, dev, validInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PutEnvironment(ctx, dev, app.ID, "staging", EnvironmentInput{Branch: "develop"}); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &fakeRuntime{}
+	queue := &fakeRetirementQueue{}
+	locks := &fakeLocks{}
+	svc.WithRetirement(queue, runtime, locks)
+
+	if err := svc.Delete(ctx, dev, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Get(ctx, dev, app.ID); err == nil {
+		t.Fatal("a retired application must disappear from the console")
+	}
+	if _, err := svc.Create(ctx, dev, validInput()); err == nil {
+		t.Fatal("the slug must stay reserved while cleanup is pending")
+	}
+	if len(queue.ids) != 2 {
+		t.Fatalf("enqueued %d retirements, want 2", len(queue.ids))
+	}
+
+	pending := queue.ids[0]
+	runtime.stopErr = errors.New("docker down")
+	if err := svc.ExecuteCleanup(ctx, pending); err == nil {
+		t.Fatal("a Docker failure must keep the retirement so it can be retried")
+	}
+	if _, err := svc.Create(ctx, dev, validInput()); err == nil {
+		t.Fatal("the slug must stay reserved after a failed cleanup")
+	}
+	if err := svc.ExecuteCleanup(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, dev, validInput()); err == nil {
+		t.Fatal("one remaining environment must still reserve the slug")
+	}
+	if err := svc.ExecuteCleanup(ctx, queue.ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.retirements) != 0 {
+		t.Fatalf("retirements left: %+v", store.retirements)
+	}
+	created, err := svc.Create(ctx, dev, validInput())
+	if err != nil || created.Slug != "mon-api" {
+		t.Fatalf("recreate = %+v, %v", created, err)
+	}
+	if len(locks.keys) != 3 {
+		t.Fatalf("locks = %v, want the failed attempt and both cleanups", locks.keys)
+	}
+	for _, project := range []string{
+		application.ComposeProject("mon-api", application.Production),
+		application.ComposeProject("mon-api", application.Staging),
+	} {
+		routesAt := slices.Index(runtime.calls, "routes "+project)
+		stopAt := slices.Index(runtime.calls, "stop "+project)
+		if routesAt < 0 || stopAt < 0 || stopAt < routesAt {
+			t.Fatalf("project %s routes then stop, calls = %v", project, runtime.calls)
+		}
+	}
+}
+
+func TestEnvironmentRetirement(t *testing.T) {
+	svc, _, _ := newService()
+	ctx := context.Background()
+	app, _ := svc.Create(ctx, dev, validInput())
+	if _, err := svc.PutEnvironment(ctx, dev, app.ID, "staging", EnvironmentInput{Branch: "develop"}); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &fakeRuntime{}
+	queue := &fakeRetirementQueue{}
+	svc.WithRetirement(queue, runtime, &fakeLocks{})
+
+	if err := svc.DeleteEnvironment(ctx, dev, app.ID, "staging"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(ctx, dev, app.ID)
+	if err != nil || len(got.Environments) != 1 || got.Environments[0].Environment != application.Production {
+		t.Fatalf("after hiding staging: %+v, %v", got.Environments, err)
+	}
+	if err := svc.ExecuteCleanup(ctx, queue.ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.calls[0] != "routes "+application.ComposeProject("mon-api", application.Staging) ||
+		runtime.calls[1] != "stop "+application.ComposeProject("mon-api", application.Staging) {
+		t.Fatalf("calls = %v", runtime.calls)
+	}
+	again, err := svc.PutEnvironment(ctx, dev, app.ID, "staging", EnvironmentInput{Branch: "develop"})
+	if err != nil || len(again.Environments) != 2 {
+		t.Fatalf("staging must be creatable again: %+v, %v", again.Environments, err)
+	}
+}
+
+func TestDeletingTheApplicationKeepsAnEnvironmentCleanup(t *testing.T) {
+	svc, _, _ := newService()
+	ctx := context.Background()
+	app, _ := svc.Create(ctx, dev, validInput())
+	if _, err := svc.PutEnvironment(ctx, dev, app.ID, "staging", EnvironmentInput{Branch: "develop"}); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &fakeRuntime{}
+	queue := &fakeRetirementQueue{}
+	svc.WithRetirement(queue, runtime, &fakeLocks{})
+	if err := svc.DeleteEnvironment(ctx, dev, app.ID, "staging"); err != nil {
+		t.Fatal(err)
+	}
+	staging := queue.ids[0]
+	if err := svc.Delete(ctx, dev, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, dev, validInput()); err == nil {
+		t.Fatal("slug reserved while the environment cleanup is still pending")
+	}
+	if err := svc.ExecuteCleanup(ctx, staging); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, dev, validInput()); err == nil {
+		t.Fatal("the application retirement is still pending")
+	}
+	if err := svc.ExecuteCleanup(ctx, queue.ids[len(queue.ids)-1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, dev, validInput()); err != nil {
+		t.Fatal(err)
 	}
 }
 

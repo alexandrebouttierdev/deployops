@@ -31,6 +31,7 @@ const (
 	TypeRoutingReconcile     = "routing:reconcile"
 	TypeCertificatesRenew    = "certificates:renew"
 	TypeNotificationsCatchUp = "notifications:reconcile"
+	TypeRuntimeReconcile     = "runtime:retire-reconcile"
 )
 
 // SessionPurger deletes ended sessions.
@@ -85,6 +86,12 @@ type Notifications interface {
 	Prune(ctx context.Context) (int64, error)
 }
 
+// Retirements stops Compose projects of deleted applications and environments.
+type Retirements interface {
+	ExecuteCleanup(ctx context.Context, id uuid.UUID) error
+	ReconcileRetirements(ctx context.Context) error
+}
+
 // Dependencies are the use cases the Worker executes.
 type Dependencies struct {
 	Logger        *slog.Logger
@@ -97,6 +104,7 @@ type Dependencies struct {
 	DNS           DNSRecords
 	Audit         AuditPruner
 	Notifications Notifications
+	Retirements   Retirements
 }
 
 // NewMux registers the task handlers.
@@ -215,6 +223,22 @@ func NewMux(deps Dependencies) *asynq.ServeMux {
 		}
 		return nil
 	})
+	mux.HandleFunc(queue.TypeRuntimeRetirement, func(ctx context.Context, t *asynq.Task) error {
+		if deps.Retirements == nil {
+			return errors.New("retirements are not configured")
+		}
+		id, err := queue.TaskUUID(t)
+		if err != nil {
+			return err
+		}
+		return deps.Retirements.ExecuteCleanup(ctx, id)
+	})
+	mux.HandleFunc(TypeRuntimeReconcile, func(ctx context.Context, _ *asynq.Task) error {
+		if deps.Retirements == nil {
+			return errors.New("retirements are not configured")
+		}
+		return deps.Retirements.ReconcileRetirements(ctx)
+	})
 	mux.HandleFunc(queue.TypeDNSCleanup, func(ctx context.Context, _ *asynq.Task) error {
 		n, err := deps.DNS.CleanupOrphans(ctx)
 		if n > 0 {
@@ -297,6 +321,16 @@ func Periodic() []queue.Periodic {
 			asynq.Unique(50 * time.Minute),
 		},
 	}, {
+		// Lost retirement tasks. Cleanup itself is retriable.
+		Cron: "@every 2m",
+		Task: asynq.NewTask(TypeRuntimeReconcile, nil),
+		Opts: []asynq.Option{
+			asynq.Queue(queue.QueueDefault),
+			asynq.MaxRetry(0),
+			asynq.Timeout(time.Minute),
+			asynq.Unique(90 * time.Second),
+		},
+	}, {
 		// Lost notification tasks (ADR-013).
 		Cron: "@every 10m",
 		Task: asynq.NewTask(TypeNotificationsCatchUp, nil),
@@ -324,6 +358,7 @@ var taskLabels = map[string]string{
 	TypeCertificatesRenew:    "renouvellement des certificats",
 	queue.TypeDNSCleanup:     "nettoyage des enregistrements DNS",
 	TypeNotificationsCatchUp: "reprise des notifications",
+	TypeRuntimeReconcile:     "arrêt des applications supprimées",
 }
 
 // NotifyFailures publishes task.failed when a scheduled task fails for the

@@ -24,9 +24,36 @@ type Store interface {
 	GetApplication(ctx context.Context, id uuid.UUID) (application.Application, error)
 	ListApplications(ctx context.Context, f application.Filter) (application.List, error)
 	UpdateApplication(ctx context.Context, app application.Application) (application.Application, error)
-	DeleteApplication(ctx context.Context, id uuid.UUID) error
 	PutEnvironment(ctx context.Context, appID uuid.UUID, env application.EnvironmentConfig) (application.Application, error)
-	DeleteEnvironment(ctx context.Context, appID uuid.UUID, env application.Environment) error
+	// RequestApplicationRetirement hides the application and reserves its
+	// slug until each returned retirement has been finished.
+	RequestApplicationRetirement(ctx context.Context, id uuid.UUID, at time.Time) ([]application.Retirement, error)
+	// RequestEnvironmentRetirement hides one environment. The last one cannot
+	// be retired: the application itself has to be.
+	RequestEnvironmentRetirement(ctx context.Context, appID uuid.UUID, env application.Environment, at time.Time) (application.Retirement, error)
+	GetRetirement(ctx context.Context, id uuid.UUID) (application.Retirement, error)
+	ListRetirements(ctx context.Context) ([]application.Retirement, error)
+	// FinishRetirement releases the environment, and the application slug
+	// when it was the last pending retirement of a retired application.
+	FinishRetirement(ctx context.Context, id uuid.UUID) error
+}
+
+// RetirementQueue enqueues a retriable cleanup of one retirement.
+type RetirementQueue interface {
+	EnqueueRetirement(ctx context.Context, id uuid.UUID) error
+}
+
+// Runtime stops what an environment left running. StopProject must keep
+// named volumes: application data is not part of the retirement.
+type Runtime interface {
+	RemoveRoutes(ctx context.Context, project string) error
+	StopProject(ctx context.Context, project string) error
+}
+
+// TargetLocker is the same exclusive lock a deployment takes on a target,
+// so a retirement waits for an in-progress deployment and the reverse.
+type TargetLocker interface {
+	Lock(ctx context.Context, appID uuid.UUID, env application.Environment) (unlock func(), err error)
 }
 
 // GitClients gives access to the provider client of a Git connection.
@@ -36,10 +63,13 @@ type GitClients interface {
 
 // Service is the application use case.
 type Service struct {
-	store  Store
-	git    GitClients
-	logger *slog.Logger
-	now    func() time.Time
+	store   Store
+	git     GitClients
+	queue   RetirementQueue
+	runtime Runtime
+	locks   TargetLocker
+	logger  *slog.Logger
+	now     func() time.Time
 }
 
 // NewService assembles the use case. now may be nil.
@@ -48,6 +78,13 @@ func NewService(store Store, gitClients GitClients, logger *slog.Logger, now fun
 		now = time.Now
 	}
 	return &Service{store: store, git: gitClients, logger: logger, now: now}
+}
+
+// WithRetirement enables durable cleanup. queue, runtime and locks may be
+// nil in tests that only record the request. The worker sets all three.
+func (s *Service) WithRetirement(queue RetirementQueue, runtime Runtime, locks TargetLocker) *Service {
+	s.queue, s.runtime, s.locks = queue, runtime, locks
+	return s
 }
 
 var errNotFound = apperror.New(apperror.KindNotFound, "Application introuvable.")
@@ -228,7 +265,7 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (app
 
 func (s *Service) get(ctx context.Context, id uuid.UUID) (application.Application, error) {
 	app, err := s.store.GetApplication(ctx, id)
-	if errors.Is(err, application.ErrNotFound) {
+	if errors.Is(err, application.ErrNotFound) || (err == nil && app.RetiringAt != nil) {
 		return application.Application{}, errNotFound
 	}
 	return app, err
@@ -285,19 +322,22 @@ func (s *Service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	return updated, err
 }
 
-// Delete removes an application and its environments.
+// Delete hides an application and asks the worker to stop its projects.
+// The slug stays reserved until that cleanup finishes.
 func (s *Service) Delete(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	if err := authz.Require(p, authz.ApplicationsWrite); err != nil {
 		return err
 	}
-	err := s.store.DeleteApplication(ctx, id)
+	items, err := s.store.RequestApplicationRetirement(ctx, id, s.now().UTC())
 	if errors.Is(err, application.ErrNotFound) {
 		return errNotFound
 	}
-	if err == nil {
-		s.logger.InfoContext(ctx, "application deleted", "application_id", id, "user_id", p.UserID)
+	if err != nil {
+		return err
 	}
-	return err
+	s.enqueueRetirements(ctx, items)
+	s.logger.InfoContext(ctx, "application retirement requested", "application_id", id, "targets", len(items), "user_id", p.UserID)
+	return nil
 }
 
 // PutEnvironment creates or updates an environment after checking its
@@ -328,7 +368,7 @@ func (s *Service) PutEnvironment(ctx context.Context, p authz.Principal, id uuid
 	updated, err := s.store.PutEnvironment(ctx, id, application.EnvironmentConfig{
 		Environment: env, Branch: branch, AutoDeploy: in.AutoDeploy, UpdatedAt: s.now().UTC(),
 	})
-	if errors.Is(err, application.ErrNotFound) {
+	if errors.Is(err, application.ErrNotFound) || errors.Is(err, application.ErrEnvironmentNotFound) {
 		return application.Application{}, errNotFound
 	}
 	return updated, err
@@ -343,7 +383,7 @@ func (s *Service) DeleteEnvironment(ctx context.Context, p authz.Principal, id u
 	if err != nil {
 		return apperror.New(apperror.KindNotFound, "Environnement introuvable.")
 	}
-	err = s.store.DeleteEnvironment(ctx, id, env)
+	item, err := s.store.RequestEnvironmentRetirement(ctx, id, env, s.now().UTC())
 	switch {
 	case errors.Is(err, application.ErrNotFound):
 		return errNotFound
@@ -351,6 +391,77 @@ func (s *Service) DeleteEnvironment(ctx context.Context, p authz.Principal, id u
 		return apperror.New(apperror.KindNotFound, "Environnement introuvable.")
 	case errors.Is(err, application.ErrLastEnvironment):
 		return apperror.Wrap(apperror.KindConflict, "Une application garde au moins un environnement.", err)
+	case err != nil:
+		return err
 	}
-	return err
+	s.enqueueRetirements(ctx, []application.Retirement{item})
+	return nil
+}
+
+func (s *Service) enqueueRetirements(ctx context.Context, items []application.Retirement) {
+	if s.queue == nil {
+		return
+	}
+	for _, item := range items {
+		if err := s.queue.EnqueueRetirement(ctx, item.ID); err != nil {
+			// The row is durable. Reconciliation enqueues it again.
+			s.logger.ErrorContext(ctx, "enqueue retirement", "retirement_id", item.ID, "error", err)
+		}
+	}
+}
+
+// ExecuteCleanup stops the project of one retirement and then releases it.
+// A Docker failure leaves the row in place so the task can be retried.
+func (s *Service) ExecuteCleanup(ctx context.Context, id uuid.UUID) error {
+	if s.runtime == nil || s.locks == nil {
+		return errors.New("retirement runtime is not configured")
+	}
+	item, err := s.store.GetRetirement(ctx, id)
+	if errors.Is(err, application.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	unlock, err := s.locks.Lock(ctx, item.ApplicationID, item.Environment)
+	if err != nil {
+		return fmt.Errorf("wait for environment lock: %w", err)
+	}
+	defer unlock()
+	item, err = s.store.GetRetirement(ctx, id)
+	if errors.Is(err, application.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.runtime.RemoveRoutes(ctx, item.Project); err != nil {
+		return err
+	}
+	if err := s.runtime.StopProject(ctx, item.Project); err != nil {
+		return err
+	}
+	if err := s.store.FinishRetirement(ctx, id); err != nil && !errors.Is(err, application.ErrNotFound) {
+		return err
+	}
+	s.logger.InfoContext(ctx, "target retired", "retirement_id", id, "project", item.Project)
+	return nil
+}
+
+// ReconcileRetirements enqueues every retirement whose task was lost.
+func (s *Service) ReconcileRetirements(ctx context.Context) error {
+	if s.queue == nil {
+		return errors.New("retirement queue is not configured")
+	}
+	items, err := s.store.ListRetirements(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, item := range items {
+		if err := s.queue.EnqueueRetirement(ctx, item.ID); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

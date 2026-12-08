@@ -21,17 +21,19 @@ SELECT a.*,
        r.web_url AS repository_web_url, r.clone_url AS repository_clone_url
 FROM applications a
 JOIN repositories r ON r.id = a.repository_id
-WHERE sqlc.arg(search)::text = ''
+WHERE a.retiring_at IS NULL
+  AND (sqlc.arg(search)::text = ''
    OR strpos(lower(a.name), lower(sqlc.arg(search)::text)) > 0
-   OR strpos(a.slug, lower(sqlc.arg(search)::text)) > 0
+   OR strpos(a.slug, lower(sqlc.arg(search)::text)) > 0)
 ORDER BY lower(a.name), a.slug
 LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 
 -- name: CountApplications :one
 SELECT count(*) FROM applications a
-WHERE sqlc.arg(search)::text = ''
+WHERE a.retiring_at IS NULL
+  AND (sqlc.arg(search)::text = ''
    OR strpos(lower(a.name), lower(sqlc.arg(search)::text)) > 0
-   OR strpos(a.slug, lower(sqlc.arg(search)::text)) > 0;
+   OR strpos(a.slug, lower(sqlc.arg(search)::text)) > 0);
 
 -- name: UpdateApplication :one
 UPDATE applications
@@ -58,6 +60,7 @@ WHERE r.id = $1
 -- name: ListApplicationEnvironments :many
 SELECT * FROM application_environments
 WHERE application_id = ANY(sqlc.arg(application_ids)::uuid[])
+  AND retiring_at IS NULL
 ORDER BY application_id,
          array_position(ARRAY['development', 'staging', 'production'], environment);
 

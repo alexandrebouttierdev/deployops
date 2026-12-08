@@ -76,7 +76,7 @@ WHERE id = $1;
 
 -- name: TouchDeployment :one
 UPDATE deployments SET updated_at = sqlc.arg(at)::timestamptz WHERE id = $1
-RETURNING cancel_requested_at IS NOT NULL AS cancel_requested;
+RETURNING (cancel_requested_at IS NOT NULL)::boolean AS cancel_requested;
 
 -- name: UpdateDeploymentStep :exec
 UPDATE deployment_steps

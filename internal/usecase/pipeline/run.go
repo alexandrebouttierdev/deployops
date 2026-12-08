@@ -69,8 +69,12 @@ func (s *Service) Run(ctx context.Context, id uuid.UUID) error {
 	}
 	defer unlock()
 
-	// Re-read: the deployment may have been cancelled while waiting.
+	// Re-read: the deployment may have been cancelled, or its target retired,
+	// while waiting for the lock.
 	if d, err = s.store.Get(ctx, id); err != nil {
+		if errors.Is(err, deployment.ErrNotFound) {
+			return nil
+		}
 		return err
 	}
 	if d.Status.Active() {
