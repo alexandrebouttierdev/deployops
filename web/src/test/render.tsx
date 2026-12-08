@@ -70,6 +70,7 @@ type Handler = (init: RequestInit) => Response | Promise<Response>;
 
 /**
  * Stubs fetch with one handler per "METHOD path" (or path for any method).
+ * A handler may include the query string to match a specific page.
  * By default the user is signed in as adminUser and every service is up;
  * unknown routes answer 404.
  */
@@ -84,9 +85,9 @@ export function mockApi(overrides: Record<string, Handler> = {}) {
     ...overrides,
   };
   const fetchMock = vi.fn((url: string, init: RequestInit = {}) => {
-    const path = new URL(url, "http://localhost").pathname;
+    const { pathname: path, search } = new URL(url, "http://localhost");
     const method = init.method ?? "GET";
-    const handler = handlers[`${method} ${path}`] ?? handlers[path];
+    const handler = handlers[`${method} ${path}${search}`] ?? handlers[`${method} ${path}`] ?? handlers[path];
     return Promise.resolve(handler ? handler(init) : errorResponse(404, "NOT_FOUND", "Ressource introuvable."));
   });
   vi.stubGlobal("fetch", fetchMock);

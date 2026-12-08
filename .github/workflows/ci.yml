@@ -261,6 +261,13 @@ jobs:
       - name: "Modes d'exposition de install.sh (lan, direct, cloudflare-tunnel)"
         run: make test-install-exposure
 
+      - name: Sélection de la version de l'installateur
+        run: bash scripts/test/install-release.sh
+
+      - name: Télécharger le code source du commit depuis GitHub
+        if: github.event_name == 'push' && github.repository == 'alexandrebouttierdev/deployops'
+        run: bash scripts/test/install-release.sh "$GITHUB_SHA"
+
       - name: Image de livraison
         run: make image
 

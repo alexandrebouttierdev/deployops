@@ -59,12 +59,8 @@ func (s *Service) Run(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	switch {
-	case d.Status.Terminal():
+	if d.Status.Terminal() {
 		return nil
-	case d.Status.Active():
-		// The previous attempt died (Worker crash, orphaned task).
-		return s.markInterrupted(ctx, d)
 	}
 
 	unlock, err := s.store.Lock(ctx, d.ApplicationID, d.Environment)
@@ -73,9 +69,17 @@ func (s *Service) Run(ctx context.Context, id uuid.UUID) error {
 	}
 	defer unlock()
 
-	// Re-read: the deployment may have been cancelled while waiting.
+	// Re-read: the deployment may have been cancelled, or its target retired,
+	// while waiting for the lock.
 	if d, err = s.store.Get(ctx, id); err != nil {
+		if errors.Is(err, deployment.ErrNotFound) {
+			return nil
+		}
 		return err
+	}
+	if d.Status.Active() {
+		// We own the target lock now, so no previous attempt is running.
+		return s.markInterrupted(ctx, d)
 	}
 	if d.Status != deployment.Queued {
 		return nil
@@ -90,35 +94,56 @@ func (s *Service) Run(ctx context.Context, id uuid.UUID) error {
 	}
 	defer logs.close()
 	r := &run{s: s, d: d, cur: deployment.Queued, logs: logs}
+	if err := r.transition(ctx, deployment.Preparing); err != nil {
+		if !errors.Is(err, deployment.ErrStaleStatus) {
+			return err
+		}
+		current, err := s.store.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.Status == deployment.Queued && current.CancelRequestedAt != nil {
+			return s.cancelQueued(ctx, current)
+		}
+		return nil
+	}
 
-	stopHeartbeat := s.heartbeat(ctx, d.ID)
-	defer stopHeartbeat()
+	runCtx, cancel := context.WithCancel(ctx)
+	heartbeatDone := s.heartbeat(runCtx, d.ID, cancel)
+	defer func() {
+		cancel()
+		<-heartbeatDone
+	}()
 
-	err = r.execute(ctx)
-	r.finish(ctx, err)
+	err = r.execute(runCtx)
+	r.finish(runCtx, err)
 	s.notifyOutcome(ctx, d)
 	return nil
 }
 
-func (s *Service) heartbeat(ctx context.Context, id uuid.UUID) func() {
+func (s *Service) heartbeat(ctx context.Context, id uuid.UUID, cancel context.CancelFunc) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		t := time.NewTicker(s.opts.Heartbeat)
 		defer t.Stop()
 		for {
 			select {
 			case <-t.C:
-				if err := s.store.Touch(ctx, id, s.now()); err != nil && ctx.Err() == nil {
+				requested, err := s.store.Touch(ctx, id, s.now())
+				if err != nil && ctx.Err() == nil {
 					s.logger.WarnContext(ctx, "deployment heartbeat", "deployment_id", id, "error", err)
 				}
-			case <-done:
-				return
+				if requested {
+					cancel()
+					return
+				}
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
-	return func() { close(done) }
+	return done
 }
 
 func (r *run) transition(ctx context.Context, to deployment.Status) error {
@@ -141,9 +166,6 @@ func (r *run) endStep(ctx context.Context, st deployment.StepStatus, summary str
 
 func (r *run) execute(ctx context.Context) error {
 	s := r.s
-	if err := r.transition(ctx, deployment.Preparing); err != nil {
-		return err
-	}
 	if err := r.startStep(ctx, deployment.StepPrepare); err != nil {
 		return err
 	}
@@ -407,9 +429,9 @@ func (r *run) finish(ctx context.Context, err error) {
 	defer cancel()
 	now := s.now()
 
-	if ctx.Err() != nil {
-		d, gerr := s.store.Get(fctx, r.d.ID)
-		cancelled := gerr == nil && d.CancelRequestedAt != nil
+	d, gerr := s.store.Get(fctx, r.d.ID)
+	cancelled := gerr == nil && d.CancelRequestedAt != nil
+	if ctx.Err() != nil || cancelled {
 		to, stepSt, summary := deployment.Failed, deployment.StepFailed, "Le Worker s'est arrêté pendant le déploiement."
 		if cancelled {
 			to, stepSt, summary = deployment.Cancelled, deployment.StepCancelled, "Déploiement annulé."

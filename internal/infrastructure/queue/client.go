@@ -24,6 +24,10 @@ const (
 	TypeCertificateIssue = "certificate:issue"
 	TypeDNSRecords       = "dns:records"
 	TypeDNSCleanup       = "dns:cleanup"
+	// Retirements stop Compose projects after an application or environment
+	// is deleted. Retries cover a Docker outage; reconciliation requeues
+	// tasks that were archived or lost.
+	TypeRuntimeRetirement = "runtime:retire"
 	// Notifications (ADR-013).
 	TypeNotificationSend = "notification:send"
 )
@@ -55,6 +59,11 @@ func deploymentTaskID(id uuid.UUID) string { return TypeDeploymentRun + ":" + id
 // failure is final and visible (ADR-009). Queuing a pending run again is a
 // no-op.
 func (c *Client) EnqueueDeployment(ctx context.Context, id uuid.UUID) error {
+	_, err := c.enqueueDeployment(ctx, id)
+	return err
+}
+
+func (c *Client) enqueueDeployment(ctx context.Context, id uuid.UUID) (bool, error) {
 	_, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeDeploymentRun, []byte(id.String())),
 		asynq.TaskID(deploymentTaskID(id)),
 		asynq.Queue(QueueDefault),
@@ -62,12 +71,41 @@ func (c *Client) EnqueueDeployment(ctx context.Context, id uuid.UUID) error {
 		asynq.Timeout(DeploymentTimeout),
 	)
 	if errors.Is(err, asynq.ErrTaskIDConflict) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("enqueue deployment %s: %w", id, err)
+		return false, fmt.Errorf("enqueue deployment %s: %w", id, err)
 	}
-	return nil
+	return true, nil
+}
+
+// RequeueDeployment restores the task of a deployment that is still queued
+// in PostgreSQL. Asynq moves archived tasks to pending atomically.
+func (c *Client) RequeueDeployment(ctx context.Context, id uuid.UUID) (bool, error) {
+	enqueued, err := c.enqueueDeployment(ctx, id)
+	if enqueued || err != nil {
+		return enqueued, err
+	}
+	taskID := deploymentTaskID(id)
+	info, err := c.i.GetTaskInfo(QueueDefault, taskID)
+	if errors.Is(err, asynq.ErrTaskNotFound) {
+		return false, nil // the existing task finished
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect deployment task %s: %w", id, err)
+	}
+	if info.State != asynq.TaskStateArchived {
+		return false, nil
+	}
+	if err := c.i.RunTask(QueueDefault, taskID); err != nil {
+		// Another reconciler may have moved the task after our inspection.
+		current, checkErr := c.i.GetTaskInfo(QueueDefault, taskID)
+		if errors.Is(checkErr, asynq.ErrTaskNotFound) || (checkErr == nil && current.State != asynq.TaskStateArchived) {
+			return false, nil
+		}
+		return false, fmt.Errorf("restore archived deployment task %s: %w", id, err)
+	}
+	return true, nil
 }
 
 // CancelDeployment cancels the context of a running pipeline task.
@@ -166,6 +204,46 @@ func (c *Client) EnqueueDNSCleanup(ctx context.Context) error {
 	if _, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeDNSCleanup, nil),
 		asynq.Queue(QueueLow), asynq.MaxRetry(8), asynq.Timeout(5*time.Minute)); err != nil {
 		return fmt.Errorf("enqueue dns cleanup: %w", err)
+	}
+	return nil
+}
+
+// EnqueueRetirement queues the cleanup of one retired target. Queuing an
+// existing task is a no-op, except an archived one, which is restored.
+func (c *Client) EnqueueRetirement(ctx context.Context, id uuid.UUID) error {
+	taskID := TypeRuntimeRetirement + ":" + id.String()
+	_, err := c.c.EnqueueContext(ctx, asynq.NewTask(TypeRuntimeRetirement, []byte(id.String())),
+		asynq.TaskID(taskID),
+		asynq.Queue(QueueDefault),
+		asynq.MaxRetry(8),
+		asynq.Timeout(5*time.Minute),
+	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) {
+		return c.runArchivedRetirement(taskID)
+	}
+	if err != nil {
+		return fmt.Errorf("enqueue retirement %s: %w", id, err)
+	}
+	return nil
+}
+
+func (c *Client) runArchivedRetirement(taskID string) error {
+	info, err := c.i.GetTaskInfo(QueueDefault, taskID)
+	if errors.Is(err, asynq.ErrTaskNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect retirement task %s: %w", taskID, err)
+	}
+	if info.State != asynq.TaskStateArchived {
+		return nil
+	}
+	if err := c.i.RunTask(QueueDefault, taskID); err != nil {
+		current, checkErr := c.i.GetTaskInfo(QueueDefault, taskID)
+		if errors.Is(checkErr, asynq.ErrTaskNotFound) || (checkErr == nil && current.State != asynq.TaskStateArchived) {
+			return nil
+		}
+		return fmt.Errorf("restore archived retirement task %s: %w", taskID, err)
 	}
 	return nil
 }

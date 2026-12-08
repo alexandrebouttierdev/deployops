@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"deployops/internal/domain/application"
 	"deployops/internal/domain/deployment"
@@ -281,4 +282,54 @@ func TestLockSerializesDeployments(t *testing.T) {
 		t.Fatalf("cancelled wait = %v", err)
 	}
 	unlock2()
+}
+
+func TestDeploymentLocksLeaveQueryConnectionsAvailable(t *testing.T) {
+	ctx, _, app := deploymentFixture(t)
+	cfg := testPool.Config()
+	cfg.MaxConns = 1
+	queryPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer queryPool.Close()
+	cfg = testPool.Config()
+	cfg.MaxConns = 3
+	lockPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockPool.Close()
+
+	repo := NewDeployments(queryPool).WithLockPool(lockPool)
+	production, err := repo.Lock(ctx, app.ID, application.Production)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer production()
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	staging, err := repo.Lock(probeCtx, app.ID, application.Staging)
+	if err != nil {
+		t.Fatalf("lock an independent target: %v", err)
+	}
+	defer staging()
+	waitCtx, stopWaiting := context.WithCancel(ctx)
+	waiting := make(chan error, 1)
+	go func() {
+		unlock, err := repo.Lock(waitCtx, app.ID, application.Production)
+		if err == nil {
+			unlock()
+		}
+		waiting <- err
+	}()
+	defer func() {
+		stopWaiting()
+		if err := <-waiting; !errors.Is(err, context.Canceled) {
+			t.Errorf("same-target waiter returned %v, want cancellation", err)
+		}
+	}()
+	if _, err := repo.ListQueuedBefore(probeCtx, time.Now()); err != nil {
+		t.Fatalf("query pool must remain available: %v", err)
+	}
 }

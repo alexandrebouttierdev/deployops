@@ -1,17 +1,10 @@
 name: Pages
 
-# Publishes the presentation site in site/ to GitHub Pages, on pushes to dev
-# (the default branch) that change it, and on demand. The site is static: no
-# build step, the folder is published as it is, with install.sh and uninstall.sh beside it. GitHub Pages must use
-# "GitHub Actions" as its source (Settings › Pages).
+# Publishes the presentation site and installers from the stable release tag.
+# GitHub Pages must use "GitHub Actions" as its source (Settings › Pages).
 on:
-  push:
-    branches: [dev]
-    paths:
-      - "site/**"
-      - "install.sh"
-      - "uninstall.sh"
-      - ".github/workflows/pages.yml"
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +19,7 @@ jobs:
   # up right away, and in the same job it could miss one uploaded a moment
   # before ("No artifacts named github-pages were found").
   build:
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -35,6 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Vérifier l'archive du commit publié
+        run: bash scripts/test/install-release.sh "$GITHUB_SHA"
       # Les scripts d'installation et de désinstallation sont servis par le site :
       # https://alexandrebouttierdev.github.io/deployops/install.sh (et uninstall.sh)
       - name: Scripts d'installation et de désinstallation

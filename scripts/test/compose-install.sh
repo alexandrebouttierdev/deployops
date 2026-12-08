@@ -106,6 +106,40 @@ web -o /dev/null -H 'Content-Type: application/json' \
 web "https://$HOST:18443/api/v1/notification-channels" | grep -q "\"id\":\"$id\".*\"has_secret\":true" ||
   fail "canal non restauré"
 
+step "Échecs de restauration : les données en service sont conservées"
+[[ "$(web -o /dev/null -w '%{http_code}' -X DELETE "https://$HOST:18443/api/v1/notification-channels/$id")" == 204 ]] || fail "suppression avant les tests de panne"
+assert_live_data() {
+  local current
+  current="$(web -f "https://$HOST:18443/api/v1/notification-channels")"
+  [[ "$current" != *"\"id\":\"$id\""* ]] || fail "la sauvegarde a remplacé les données malgré l'échec"
+}
+broken_archive="$WORK/broken.tar.gz"
+# $1 et $2 sont les arguments du bash interne.
+# shellcheck disable=SC2016
+$SUDO bash -ec 'cd "$1"; printf "dump invalide\n" >database.dump; sha256sum database.dump data.tar >SHA256SUMS; tar -czf "$2" manifest SHA256SUMS database.dump data.tar' bash "$WORK/check" "$broken_archive"
+if $SUDO "$INSTALL/backup.sh" restore "$broken_archive"; then fail "dump invalide accepté"; fi
+assert_live_data
+
+mkdir "$WORK/fail-restore"
+cat >"$WORK/fail-restore/docker" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == compose ]]; then
+  if [[ "\${RESTORE_FAILURE:-}" == switch && "\$*" == *"ALTER DATABASE deployops RENAME"* ]]; then exit 42; fi
+  if [[ "\${RESTORE_FAILURE:-}" == restart && "\${4:-}" == up && ! -e "$WORK/restart-failed" ]]; then
+    touch "$WORK/restart-failed"
+    exit 42
+  fi
+fi
+exec "$(command -v docker)" "\$@"
+EOF
+chmod +x "$WORK/fail-restore/docker"
+for failure in switch restart; do
+  if $SUDO env PATH="$WORK/fail-restore:$PATH" RESTORE_FAILURE="$failure" "$INSTALL/backup.sh" restore "$archive"; then
+    fail "restauration signalée comme réussie malgré la panne $failure"
+  fi
+  assert_live_data
+done
+
 step "Restauration avec une mauvaise clé : refusée"
 cp "$INSTALL/.env" "$WORK/env.good"
 other="$(docker run --rm --network none "$IMAGE" deployops-api generate-encryption-key)"
@@ -115,8 +149,7 @@ if $SUDO "$INSTALL/backup.sh" restore "$archive" 2> "$WORK/wrong-key.log"; then
 fi
 grep -q "ne déchiffre pas les secrets" "$WORK/wrong-key.log" || fail "message d'erreur attendu : $(tail -3 "$WORK/wrong-key.log")"
 cp "$WORK/env.good" "$INSTALL/.env"
-# La base est déjà celle de l'archive ; avec la bonne clé, la restauration
-# relancée aboutit et redémarre l'API et le Worker.
+assert_live_data
 $SUDO "$INSTALL/backup.sh" restore "$archive"
 
 step "Mise à jour (docs/installation/docker-compose.md)"

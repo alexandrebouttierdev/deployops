@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { adminUser, callsTo, errorResponse, jsonResponse, mockApi, renderRoute, userWith } from "@/test/render";
+import { LinkNotice } from "./LinkNotice";
 
 const base = {
   disabled: false,
@@ -29,6 +30,29 @@ const late = {
   link_expired: true,
 };
 const linkUrl = "https://deploy.example.com/set-password#dop_link_secret";
+
+describe("Password link clipboard", () => {
+  const link = { user: { ...pending, role: "viewer" as const }, purpose: "activation" as const, url: linkUrl, expires_at: "2026-12-05T10:00:00Z" };
+
+  it.each([true, false])("handles clipboard writes when permitted is %s", async (permitted) => {
+    const writeText = vi.fn<Clipboard["writeText"]>();
+    if (permitted) writeText.mockResolvedValue(undefined);
+    else writeText.mockRejectedValue(new DOMException("Clipboard denied", "NotAllowedError"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    render(<LinkNotice link={link} onClose={() => undefined} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copier le lien" }));
+    expect(writeText).toHaveBeenCalledWith(linkUrl);
+    if (permitted) {
+      expect(await screen.findByRole("button", { name: "Copié" })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByText(/copiez la sélection/i)).toBeInTheDocument();
+      const input = screen.getByDisplayValue<HTMLInputElement>(linkUrl);
+      expect(input).toHaveFocus();
+      expect(input.selectionEnd).toBe(linkUrl.length);
+    }
+  });
+});
 
 function row(email: string): HTMLElement {
   const li = within(screen.getByRole("main")).getByText(email).closest("li");

@@ -73,7 +73,37 @@ fi
 
 step "Installation ($MODE), sans question"
 # Comme « curl … | sudo bash » : le script arrive sur l'entrée standard.
+step "Interruption de la première installation avant les migrations"
+mkdir "$WORK/fail-start"
+if [[ "$MODE" == compose ]]; then
+  cat >"$WORK/fail-start/docker" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == compose && "\${4:-}" == up ]]; then exit 42; fi
+exec "$(command -v docker)" "\$@"
+EOF
+  chmod +x "$WORK/fail-start/docker"
+else
+  cat >"$WORK/fail-start/systemctl" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == start && "\${2:-}" == deployops-buildkitd ]]; then exit 42; fi
+exec "$(command -v systemctl)" "\$@"
+EOF
+  chmod +x "$WORK/fail-start/systemctl"
+fi
+if PATH="$WORK/fail-start:$PATH" DEPLOYOPS_ADMIN_PASSWORD="$PASSWORD" NO_COLOR=1 bash -s -- "${args[@]}" <"$ROOT/install.sh" >"$WORK/interrupted.log" 2>&1; then
+  fail "première installation interrompue signalée comme réussie"
+fi
+if [[ ! -s "$CONFIG" ]]; then
+  echo "---- journal de l'installation interrompue ----" >&2
+  tail -n 80 "$WORK/interrupted.log" >&2 || true
+  fail "la panne s'est produite avant l'écriture de la configuration"
+fi
+grep -E '^(DEPLOYOPS_ENCRYPTION_KEY|DEPLOYOPS_DATABASE_URL|POSTGRES_PASSWORD|DEPLOYOPS_REDIS_PASSWORD)=' "$CONFIG" >"$WORK/bootstrap-secrets"
+
+step "Reprise de l'installation ($MODE)"
 DEPLOYOPS_ADMIN_PASSWORD="$PASSWORD" NO_COLOR=1 bash -s -- "${args[@]}" <"$ROOT/install.sh" | tee "$WORK/install.log"
+grep -E '^(DEPLOYOPS_ENCRYPTION_KEY|DEPLOYOPS_DATABASE_URL|POSTGRES_PASSWORD|DEPLOYOPS_REDIS_PASSWORD)=' "$CONFIG" |
+  cmp -s "$WORK/bootstrap-secrets" - || fail "les secrets ont changé pendant la reprise"
 grep -q 'DeployOps est installé' "$WORK/install.log" || fail "récapitulatif absent"
 grep -q "Console        : https://$HOST" "$WORK/install.log" || fail "adresse de la console absente du récapitulatif"
 grep -qF "$PASSWORD" "$WORK/install.log" && fail "le mot de passe de l'administrateur apparaît dans la sortie"

@@ -69,6 +69,7 @@ export function NewApplicationPage() {
     register,
     handleSubmit,
     control,
+    getValues,
     setValue,
     setError,
     formState: { errors },
@@ -94,16 +95,23 @@ export function NewApplicationPage() {
   const repositories = useRepositories(connectionId || undefined);
   const repos = useMemo(() => repositories.data?.pages.flatMap((p) => p.items) ?? [], [repositories.data]);
   const branches = useBranches(connectionId || undefined, repoId || undefined);
+  const branchOptions = branches.data?.pages.flatMap((page) => page.items) ?? [];
+  const defaultBranch = repos.find((repo) => repo.external_id === repoId)?.default_branch;
+  const hasDefaultBranch = branchOptions.some((branch) => branch.name === defaultBranch);
 
   // Preselect the default branch once the branch options are rendered, so
   // that the selects show it.
   useEffect(() => {
-    const repo = repos.find((r) => r.external_id === repoId);
-    if (!repo || !branches.data?.items.some((b) => b.name === repo.default_branch)) return;
+    if (!defaultBranch || !hasDefaultBranch) return;
     for (const env of environmentSchema.options) {
-      setValue(`environments.${env}.branch`, repo.default_branch);
+      const field = `environments.${env}.branch` as const;
+      if (!getValues(field)) setValue(field, defaultBranch);
     }
-  }, [repoId, repos, branches.data, setValue]);
+  }, [connectionId, repoId, defaultBranch, hasDefaultBranch, getValues, setValue]);
+
+  function clearBranches() {
+    for (const env of environmentSchema.options) setValue(`environments.${env}.branch`, "");
+  }
 
   const active = (connections.data ?? []).filter((c) => c.status === "active");
 
@@ -189,6 +197,7 @@ export function NewApplicationPage() {
                   {...register("git_connection_id", {
                     onChange: () => {
                       setValue("repository_external_id", "");
+                      clearBranches();
                     },
                   })}
                 >
@@ -207,7 +216,7 @@ export function NewApplicationPage() {
               hint={repositories.isFetching ? "Chargement des dépôts…" : undefined}
             >
               {(c) => (
-                <Select {...c} disabled={!connectionId} {...register("repository_external_id")}>
+                <Select {...c} disabled={!connectionId} {...register("repository_external_id", { onChange: clearBranches })}>
                   <option value="">{connectionId ? "Choisir…" : "Choisissez d'abord une connexion"}</option>
                   {repos.map((r) => (
                     <option key={r.external_id} value={r.external_id}>
@@ -250,7 +259,7 @@ export function NewApplicationPage() {
                     {(c) => (
                       <Select {...c} disabled={!enabled || !branches.data} {...register(`environments.${env}.branch`)}>
                         <option value="">{repoId ? "Choisir…" : "Choisissez d'abord un dépôt"}</option>
-                        {branches.data?.items.map((b) => (
+                        {branchOptions.map((b) => (
                           <option key={b.name} value={b.name}>
                             {b.name}
                           </option>
@@ -266,6 +275,18 @@ export function NewApplicationPage() {
               );
             })}
           </ul>
+          {branches.hasNextPage && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={branches.isFetching}
+              onClick={() => void branches.fetchNextPage()}
+            >
+              Charger plus de branches
+            </Button>
+          )}
+          {branches.isError && <p role="alert" className="mt-2 text-sm text-fault">{branches.error.message}</p>}
         </Panel>
 
         <Panel title="Build et exécution">

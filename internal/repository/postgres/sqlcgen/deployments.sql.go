@@ -598,7 +598,10 @@ func (q *Queries) NextLogSeq(ctx context.Context, deploymentID uuid.UUID) (int32
 
 const requestDeploymentCancel = `-- name: RequestDeploymentCancel :one
 UPDATE deployments
-SET cancel_requested_at = COALESCE(cancel_requested_at, $1::timestamptz), updated_at = $1::timestamptz
+SET cancel_requested_at = CASE WHEN status IN ('succeeded', 'failed', 'cancelled', 'blocked')
+        THEN cancel_requested_at ELSE COALESCE(cancel_requested_at, $1::timestamptz) END,
+    updated_at = CASE WHEN status IN ('succeeded', 'failed', 'cancelled', 'blocked')
+        THEN updated_at ELSE $1::timestamptz END
 WHERE id = $2
 RETURNING status
 `
@@ -672,8 +675,9 @@ func (q *Queries) SetDeploymentImage(ctx context.Context, arg SetDeploymentImage
 	return err
 }
 
-const touchDeployment = `-- name: TouchDeployment :exec
+const touchDeployment = `-- name: TouchDeployment :one
 UPDATE deployments SET updated_at = $2::timestamptz WHERE id = $1
+RETURNING (cancel_requested_at IS NOT NULL)::boolean AS cancel_requested
 `
 
 type TouchDeploymentParams struct {
@@ -681,9 +685,11 @@ type TouchDeploymentParams struct {
 	At time.Time
 }
 
-func (q *Queries) TouchDeployment(ctx context.Context, arg TouchDeploymentParams) error {
-	_, err := q.db.Exec(ctx, touchDeployment, arg.ID, arg.At)
-	return err
+func (q *Queries) TouchDeployment(ctx context.Context, arg TouchDeploymentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, touchDeployment, arg.ID, arg.At)
+	var cancel_requested bool
+	err := row.Scan(&cancel_requested)
+	return cancel_requested, err
 }
 
 const transitionDeployment = `-- name: TransitionDeployment :execrows
@@ -694,6 +700,7 @@ SET status        = $1,
     error_summary = CASE WHEN $3::text <> '' THEN $3::text ELSE error_summary END,
     updated_at    = $2::timestamptz
 WHERE id = $4 AND status = $5
+  AND (cancel_requested_at IS NULL OR $1 IN ('cancelled', 'failed', 'blocked'))
 `
 
 type TransitionDeploymentParams struct {

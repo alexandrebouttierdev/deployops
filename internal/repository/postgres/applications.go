@@ -148,6 +148,16 @@ func (r *Applications) PutEnvironment(ctx context.Context, appID uuid.UUID, env 
 		} else if err != nil {
 			return fmt.Errorf("lock application: %w", err)
 		}
+		retiring, err := q.EnvironmentIsRetiring(ctx, sqlcgen.EnvironmentIsRetiringParams{
+			ApplicationID: appID, Environment: string(env.Environment),
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return fmt.Errorf("environment retirement: %w", err)
+		case retiring:
+			return application.ErrEnvironmentNotFound
+		}
 		return q.UpsertApplicationEnvironment(ctx, sqlcgen.UpsertApplicationEnvironmentParams{
 			ApplicationID: appID, Environment: string(env.Environment), Branch: env.Branch, AutoDeploy: env.AutoDeploy, At: env.UpdatedAt,
 		})
@@ -218,6 +228,6 @@ func toApplication(row sqlcgen.ListApplicationsRow) application.Application {
 		BuildContext: row.BuildContext, DockerfilePath: row.DockerfilePath,
 		ContainerPort: int(row.ContainerPort), HealthCheckPath: row.HealthCheckPath,
 		CreatedBy: row.CreatedBy.UUID, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
-		Environments: []application.EnvironmentConfig{},
+		RetiringAt: row.RetiringAt, Environments: []application.EnvironmentConfig{},
 	}
 }

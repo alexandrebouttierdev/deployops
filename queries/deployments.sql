@@ -56,7 +56,8 @@ SET status        = sqlc.arg(to_status),
     finished_at   = CASE WHEN sqlc.arg(to_status) IN ('succeeded', 'failed', 'cancelled', 'blocked') THEN sqlc.arg(at)::timestamptz ELSE finished_at END,
     error_summary = CASE WHEN sqlc.arg(error_summary)::text <> '' THEN sqlc.arg(error_summary)::text ELSE error_summary END,
     updated_at    = sqlc.arg(at)::timestamptz
-WHERE id = sqlc.arg(id) AND status = sqlc.arg(from_status);
+WHERE id = sqlc.arg(id) AND status = sqlc.arg(from_status)
+  AND (cancel_requested_at IS NULL OR sqlc.arg(to_status) IN ('cancelled', 'failed', 'blocked'));
 
 -- name: SetDeploymentImage :exec
 UPDATE deployments
@@ -73,8 +74,9 @@ UPDATE deployments
 SET compose_file = $2, updated_at = sqlc.arg(at)::timestamptz
 WHERE id = $1;
 
--- name: TouchDeployment :exec
-UPDATE deployments SET updated_at = sqlc.arg(at)::timestamptz WHERE id = $1;
+-- name: TouchDeployment :one
+UPDATE deployments SET updated_at = sqlc.arg(at)::timestamptz WHERE id = $1
+RETURNING (cancel_requested_at IS NOT NULL)::boolean AS cancel_requested;
 
 -- name: UpdateDeploymentStep :exec
 UPDATE deployment_steps
@@ -91,7 +93,10 @@ WHERE deployment_id = sqlc.arg(deployment_id) AND status IN ('pending', 'running
 
 -- name: RequestDeploymentCancel :one
 UPDATE deployments
-SET cancel_requested_at = COALESCE(cancel_requested_at, sqlc.arg(at)::timestamptz), updated_at = sqlc.arg(at)::timestamptz
+SET cancel_requested_at = CASE WHEN status IN ('succeeded', 'failed', 'cancelled', 'blocked')
+        THEN cancel_requested_at ELSE COALESCE(cancel_requested_at, sqlc.arg(at)::timestamptz) END,
+    updated_at = CASE WHEN status IN ('succeeded', 'failed', 'cancelled', 'blocked')
+        THEN updated_at ELSE sqlc.arg(at)::timestamptz END
 WHERE id = sqlc.arg(id)
 RETURNING status;
 

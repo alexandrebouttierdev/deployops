@@ -30,11 +30,11 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileReport, error) {
 	queued, err := s.store.ListQueuedBefore(ctx, now.Add(-time.Minute))
 	errs = append(errs, err)
 	for _, id := range queued {
-		if err := s.queue.EnqueueDeployment(ctx, id); err != nil {
-			errs = append(errs, err)
-			continue
+		requeued, err := s.queue.RequeueDeployment(ctx, id)
+		errs = append(errs, err)
+		if requeued {
+			rep.Requeued++
 		}
-		rep.Requeued++
 	}
 
 	stale, err := s.store.ListStaleActive(ctx, now.Add(-s.opts.StaleAfter))

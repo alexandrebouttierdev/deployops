@@ -127,16 +127,18 @@ export function useRepositories(connectionId: string | undefined) {
   });
 }
 
-/** Branches of a repository (first 100). */
+/** Branches of a repository, loaded one provider page at a time. */
 export function useBranches(connectionId: string | undefined, repositoryId: string | undefined) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: gitKeys.branches(connectionId ?? "", repositoryId ?? ""),
     enabled: Boolean(connectionId && repositoryId),
     staleTime: 60_000,
-    queryFn: async ({ signal }) =>
+    initialPageParam: 1,
+    getNextPageParam: (last: ProviderPage<GitBranch>) => last.next_page ?? undefined,
+    queryFn: async ({ signal, pageParam }): Promise<ProviderPage<GitBranch>> =>
       parseResponse(
         pageOf(branchSchema),
-        await request(apiUrl(`${base}/${connectionId ?? ""}/repositories/${repositoryId ?? ""}/branches?per_page=100`), {
+        await request(apiUrl(`${base}/${connectionId ?? ""}/repositories/${repositoryId ?? ""}/branches?per_page=100&page=${String(pageParam)}`), {
           signal,
         }),
       ),

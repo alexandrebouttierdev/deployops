@@ -40,6 +40,7 @@ type Application struct {
 	UpdatedAt              time.Time
 	EncryptedWebhookSecret []byte
 	WebhookSecretUpdatedAt *time.Time
+	RetiringAt             *time.Time
 }
 
 type ApplicationEnvVar struct {
@@ -61,6 +62,7 @@ type ApplicationEnvironment struct {
 	AutoDeploy    bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	RetiringAt    *time.Time
 }
 
 type AuditLog struct {
@@ -291,6 +293,14 @@ type Session struct {
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
+}
+
+type TargetRetirement struct {
+	ID            uuid.UUID
+	ApplicationID uuid.UUID
+	Environment   string
+	Slug          string
+	CreatedAt     time.Time
 }
 
 type User struct {

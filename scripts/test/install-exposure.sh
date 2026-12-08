@@ -45,7 +45,7 @@ section() { printf '\n==> %s\n' "$*"; }
 # Machine simulée : 192.168.1.28 sur le réseau local, ports libres, aucune
 # question sauf réponses préparées dans ANSWERS (questions notées dans ASKED).
 route_src() { if [[ "$1" == -4 ]]; then printf '192.168.1.28'; fi; }
-port_free() { [[ " ${BUSY_PORTS:-} " != *" $1 "* ]]; }
+port_free() { [[ " ${BUSY_PORTS:-} " != *" $1 "* || " ${TRAEFIK_PORTS:-} " == *" $1 "* ]]; }
 ANSWERS=() ASKED="$WORK/asked"
 : >"$ASKED"
 ask() {
@@ -147,11 +147,15 @@ done
 reset
 exposure=lan BUSY_PORTS=80
 expect_die "port 80 est déjà utilisé" "port 80 occupé" configure_exposure
-BUSY_PORTS="80 443"
+BUSY_PORTS="80 443" TRAEFIK_PORTS="80 443"
 existing=compose
 configure_exposure
 ok # reconfiguration : Traefik de DeployOps occupe déjà ses ports
-BUSY_PORTS=""
+BUSY_PORTS="" TRAEFIK_PORTS=""
+
+reset
+mode=compose exposure=lan ipv4=127.0.0.1 url=http://127.0.0.1:8080
+expect_die "127.0.0.1:8081" "port de diagnostic réservé à l'API" configure_exposure
 
 section "Mode direct (configuration actuelle conservée)"
 reset
@@ -300,6 +304,22 @@ fi
 for key in DEPLOYOPS_EXPOSURE COMPOSE_FILE LAN_BIND_ADDR HTTP_PORT; do
   expect_eq "$(active "$key")" 1 "$key défini une seule fois"
 done
+
+section "Compose : retour à la configuration précédente si la route console manque"
+compose_env direct
+cp "$compose_dir/.env" "$WORK/reconfigure.before"
+reset
+mode=compose exposure=lan existing=compose ipv4=192.168.1.28 url=http://192.168.1.28
+tmp="$WORK"
+# Appelées par reconfigure_install, pas directement ici.
+# shellcheck disable=SC2329
+docker() { :; }
+# shellcheck disable=SC2329
+wait_for() { die "console indisponible"; }
+expect_die "console indisponible" "échec de vérification via Traefik" reconfigure_install "$compose_dir"
+cmp "$compose_dir/.env" "$WORK/reconfigure.before" || fail "configuration précédente non restaurée"
+ok
+unset -f docker wait_for
 
 section "Compose : installation existante sans DEPLOYOPS_EXPOSURE (inchangée)"
 if $have_compose; then

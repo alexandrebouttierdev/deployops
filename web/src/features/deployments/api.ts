@@ -190,25 +190,29 @@ export function useRedeploy(id: string) {
  * active, then once more when it ends.
  */
 export function useDeploymentLogs(id: string, active: boolean) {
-  const [lines, setLines] = useState<LogLine[]>([]);
-  const [error, setError] = useState<unknown>(null);
-  const last = useRef(0);
+  const [logs, setLogs] = useState<{ id: string; lines: LogLine[]; error: unknown }>({ id, lines: [], error: null });
+  const last = useRef({ id, seq: 0 });
+  if (logs.id !== id) setLogs({ id, lines: [], error: null });
 
   useEffect(() => {
-    let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
+    const { signal } = controller;
+    if (last.current.id !== id) last.current = { id, seq: 0 };
+    const cursor = last.current;
     const load = async () => {
       try {
         const data = parseResponse(
           z.object({ items: z.array(logLineSchema) }),
-          await request(apiUrl(`/deployments/${id}/logs?after=${String(last.current)}`), { signal: controller.signal }),
+          await request(apiUrl(`/deployments/${id}/logs?after=${String(cursor.seq)}`), { signal }),
         );
-        if (stopped) return;
-        setError(null);
+        if (signal.aborted) return;
+        setLogs((prev) => {
+          if (prev.id !== id || (data.items.length === 0 && !prev.error)) return prev;
+          return { id, lines: [...prev.lines, ...data.items], error: null };
+        });
         if (data.items.length > 0) {
-          last.current = data.items[data.items.length - 1]?.seq ?? last.current;
-          setLines((prev) => [...prev, ...data.items]);
+          cursor.seq = data.items[data.items.length - 1]?.seq ?? cursor.seq;
           // A full page means more lines are waiting.
           if (data.items.length >= 2000) {
             void load();
@@ -216,17 +220,16 @@ export function useDeploymentLogs(id: string, active: boolean) {
           }
         }
       } catch (e) {
-        if (!stopped && !(e instanceof DOMException && e.name === "AbortError")) setError(e);
+        if (!signal.aborted) setLogs((prev) => prev.id === id ? { ...prev, error: e } : prev);
       }
-      if (!stopped && active) timer = setTimeout(() => void load(), POLL_MS);
+      if (!signal.aborted && active) timer = setTimeout(() => void load(), POLL_MS);
     };
     void load();
     return () => {
-      stopped = true;
       controller.abort();
       if (timer) clearTimeout(timer);
     };
   }, [id, active]);
 
-  return { lines, error };
+  return logs;
 }

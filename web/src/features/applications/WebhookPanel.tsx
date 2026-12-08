@@ -4,8 +4,10 @@ import { Panel } from "@/components/layout/Panel";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api/form-errors";
 import { formatDateTime } from "@/lib/format";
+import { useCopyText } from "@/lib/use-copy-text";
 import { ENVIRONMENT_LABELS, useRotateWebhookSecret, useWebhook, type Application, type WebhookSecret } from "./api";
 
 const HELP = {
@@ -13,21 +15,32 @@ const HELP = {
   gitlab: "Dans le projet GitLab : Settings → Webhooks. Cochez « Push events » et collez le secret dans « Secret token ».",
 } as const;
 
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+function CopyableWebhookValue({ value, label, actionTarget }: { value: string; label: string; actionTarget: string }) {
+  const { inputRef, status, canCopy, copyOrSelect } = useCopyText(value);
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="secondary"
-      aria-label={label}
-      onClick={() => {
-        void navigator.clipboard.writeText(value).then(() => { setCopied(true); });
-      }}
-    >
-      <Copy aria-hidden="true" />
-      {copied ? "Copié" : "Copier"}
-    </Button>
+    <>
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label={label}
+          ref={inputRef}
+          readOnly
+          value={value}
+          className="min-w-0 flex-1 font-mono text-sm"
+          onFocus={(event) => { event.currentTarget.select(); }}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          aria-label={`${canCopy ? "Copier" : "Sélectionner"} ${actionTarget}`}
+          onClick={() => void copyOrSelect()}
+        >
+          <Copy aria-hidden="true" />
+          {status === "copied" ? "Copié" : canCopy ? "Copier" : "Sélectionner"}
+        </Button>
+      </div>
+      {status === "selected" && <p role="status" className="text-sm">Copiez la sélection avec votre navigateur.</p>}
+    </>
   );
 }
 
@@ -53,20 +66,14 @@ export function WebhookPanel({ app, canWrite }: { app: Application; canWrite: bo
         </p>
         <div className="space-y-1.5">
           <p className="text-sm font-medium">URL du webhook</p>
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 rounded-control border border-line bg-paper px-3 py-2 text-sm break-all">{url}</code>
-            <CopyButton value={url} label="Copier l'URL du webhook" />
-          </div>
+          <CopyableWebhookValue value={url} label="URL du webhook" actionTarget="l'URL du webhook" />
           <p className="text-sm text-muted">{HELP[data.provider]}</p>
         </div>
 
         {secret && (
           <Alert tone="warn">
             <p className="mb-2 font-medium">Copiez ce secret maintenant : il ne sera plus affiché.</p>
-            <div className="flex items-center gap-2">
-              <code className="min-w-0 flex-1 rounded-control bg-surface px-3 py-2 break-all text-text">{secret.secret}</code>
-              <CopyButton value={secret.secret} label="Copier le secret du webhook" />
-            </div>
+            <CopyableWebhookValue value={secret.secret} label="Secret du webhook" actionTarget="le secret du webhook" />
           </Alert>
         )}
         {rotate.isError && <Alert>{errorMessage(rotate.error)}</Alert>}

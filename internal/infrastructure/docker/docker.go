@@ -150,7 +150,8 @@ func (c Client) Up(ctx context.Context, req UpRequest, sink cmdexec.Sink) error 
 		"up", "--detach", "--wait", "--wait-timeout", strconv.Itoa(wait), "--pull", "never", "--remove-orphans")
 }
 
-// Down removes a project's containers and network.
+// Down removes a project's containers and network. Named volumes are kept,
+// so retiring an application does not delete its data.
 func (c Client) Down(ctx context.Context, project string, sink cmdexec.Sink) error {
 	return c.run(ctx, sink, nil, "compose", "--project-name", project, "down", "--remove-orphans")
 }

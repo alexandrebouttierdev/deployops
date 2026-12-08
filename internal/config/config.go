@@ -240,6 +240,8 @@ type RedisConfig struct {
 type WorkerConfig struct {
 	// Concurrency is the maximum number of tasks processed simultaneously.
 	Concurrency int
+	// LockPoolMaxConns reserves one advisory-lock session per worker task.
+	LockPoolMaxConns int32
 	// ShutdownTimeout bounds the wait for in-flight tasks on shutdown.
 	ShutdownTimeout time.Duration
 	// HealthAddr is the listen address of the Worker probe endpoints.
@@ -294,6 +296,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Redis.DB = l.int("REDIS_DB", 0, 0, 15)
 
 	cfg.Worker.Concurrency = l.int("WORKER_CONCURRENCY", 4, 1, 256)
+	cfg.Worker.LockPoolMaxConns = int32(cfg.Worker.Concurrency)
 	cfg.Worker.ShutdownTimeout = l.duration("WORKER_SHUTDOWN_TIMEOUT", 30*time.Second)
 	cfg.Worker.HealthAddr = l.addr("WORKER_HEALTH_ADDR", "127.0.0.1:8081")
 

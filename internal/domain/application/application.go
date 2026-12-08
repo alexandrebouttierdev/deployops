@@ -56,6 +56,20 @@ type Application struct {
 	CreatedBy       uuid.UUID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	// RetiringAt is set while routes and containers are still being stopped.
+	// The slug stays reserved until that finishes.
+	RetiringAt *time.Time
+}
+
+// Retirement is a durable request to stop one Compose project. The slug is
+// released only after the request is finished.
+type Retirement struct {
+	ID            uuid.UUID
+	ApplicationID uuid.UUID
+	Environment   Environment
+	Slug          string
+	Project       string
+	CreatedAt     time.Time
 }
 
 // Repository summarizes the Git repository of an application.

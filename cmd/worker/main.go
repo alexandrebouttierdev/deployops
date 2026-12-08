@@ -57,6 +57,14 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	lockPool, err := postgres.NewPool(ctx, postgres.Options{
+		URL:      cfg.Database.URL.Reveal(),
+		MaxConns: cfg.Worker.LockPoolMaxConns,
+	})
+	if err != nil {
+		return err
+	}
+	defer lockPool.Close()
 
 	rdb := queue.NewRedisClient(queue.RedisOptions{
 		Addr:     cfg.Redis.Addr,
@@ -115,8 +123,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	deployments := wiring.Pipeline(cfg, pool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, notifier, logger)
+	deployments := wiring.Pipeline(cfg, pool, lockPool, gitConnections, wiring.EnvVars(pool, keys, logger), taskClient, routes, notifier, logger)
 	dockerClient := docker.Client{Bin: cfg.Deploy.DockerBin, Builder: cfg.Deploy.Builder}
+	retirements := wiring.Applications(pool, gitConnections, logger, taskClient).WithRetirement(
+		taskClient,
+		wiring.RetirementRuntime(routes, dockerClient),
+		postgres.NewDeployments(pool).WithLockPool(lockPool),
+	)
+	if err := retirements.ReconcileRetirements(ctx); err != nil {
+		logger.Warn("pending retirements not requeued", "error", err)
+	}
 	if a := cfg.Deploy.BuildkitAddr; a != "" {
 		if err := dockerClient.EnsureBuilder(ctx, a); err != nil {
 			logger.Warn("register the BuildKit builder", "error", err)
@@ -137,6 +153,7 @@ func run() error {
 		DNS:           dns,
 		Audit:         auditlog.NewService(postgres.NewAudit(pool), cfg.Deploy.AuditRetention, nil),
 		Notifications: notifier,
+		Retirements:   retirements,
 	})
 	// Rebuild Traefik's configuration at startup (Traefik may have been
 	// recreated, files edited by hand): ADR-010.

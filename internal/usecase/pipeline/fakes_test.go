@@ -104,6 +104,9 @@ func (m *memStore) Transition(_ context.Context, id uuid.UUID, from, to deployme
 	if d == nil || d.Status != from {
 		return deployment.ErrStaleStatus
 	}
+	if d.CancelRequestedAt != nil && to != deployment.Cancelled && to != deployment.Failed && to != deployment.Blocked {
+		return deployment.ErrStaleStatus
+	}
 	d.Status, d.UpdatedAt = to, at
 	if summary != "" {
 		d.ErrorSummary = summary
@@ -135,8 +138,13 @@ func (m *memStore) SetCommitMessage(_ context.Context, id uuid.UUID, msg string,
 func (m *memStore) SetCompose(_ context.Context, id uuid.UUID, c string, _ time.Time) error {
 	return m.update(id, func(d *deployment.Deployment) { d.ComposeFile = c })
 }
-func (m *memStore) Touch(_ context.Context, id uuid.UUID, at time.Time) error {
-	return m.update(id, func(d *deployment.Deployment) { d.UpdatedAt = at })
+func (m *memStore) Touch(_ context.Context, id uuid.UUID, at time.Time) (bool, error) {
+	var requested bool
+	err := m.update(id, func(d *deployment.Deployment) {
+		d.UpdatedAt = at
+		requested = d.CancelRequestedAt != nil
+	})
+	return requested, err
 }
 func (m *memStore) UpdateStep(_ context.Context, id uuid.UUID, name deployment.StepName, st deployment.StepStatus, summary string, _ time.Time) error {
 	return m.update(id, func(d *deployment.Deployment) {
@@ -389,6 +397,7 @@ func (p *fakeProber) Probe(_ context.Context, url string) error {
 
 type fakeQueue struct {
 	mu         sync.Mutex
+	cancelErr  error
 	deploys    []uuid.UUID
 	cancels    []uuid.UUID
 	deliveries []uuid.UUID
@@ -400,11 +409,14 @@ func (q *fakeQueue) EnqueueDeployment(_ context.Context, id uuid.UUID) error {
 	q.deploys = append(q.deploys, id)
 	return nil
 }
+func (q *fakeQueue) RequeueDeployment(ctx context.Context, id uuid.UUID) (bool, error) {
+	return true, q.EnqueueDeployment(ctx, id)
+}
 func (q *fakeQueue) CancelDeployment(_ context.Context, id uuid.UUID) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.cancels = append(q.cancels, id)
-	return nil
+	return q.cancelErr
 }
 func (q *fakeQueue) EnqueueDelivery(_ context.Context, id uuid.UUID) error {
 	q.deliveries = append(q.deliveries, id)

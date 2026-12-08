@@ -110,8 +110,20 @@ démarre tout ([options et détails](docs/installation/README.md#installation-en
 efface tout avec `--purge` ([désinstallation](docs/installation/README.md#désinstallation)).
 Pour une installation manuelle : [Docker Compose](docs/installation/docker-compose.md)
 ou [systemd natif](docs/installation/native.md), puis
-[sauvegardes](docs/installation/backup.md). La section suivante concerne le
-développement.
+[sauvegardes](docs/installation/backup.md).
+
+### Accès local sans nom de domaine
+
+Si DeployOps est déjà installé et que vous ouvrez la console depuis le serveur
+lui-même, passez en mode LAN avec une écoute sur `127.0.0.1` :
+
+```bash
+sudo deployops-reconfigure --exposure lan --ipv4 127.0.0.1 --url http://127.0.0.1
+```
+
+Ouvrez ensuite <http://127.0.0.1> dans le navigateur. Pour accéder à la console
+depuis un autre poste du réseau, utilisez l'adresse IP privée du serveur à la
+place de `127.0.0.1`. Voir le [guide du mode LAN](docs/installation/lan.md).
 
 ## Démarrage rapide
 

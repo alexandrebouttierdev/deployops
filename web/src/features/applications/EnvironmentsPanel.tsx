@@ -111,6 +111,7 @@ function EnvironmentForm({
   onDone: () => void;
 }) {
   const branches = useBranches(app.repository.git_connection_id, app.repository.external_id);
+  const branchOptions = branches.data?.pages.flatMap((page) => page.items) ?? [];
   const [branch, setBranch] = useState(initial?.branch ?? app.repository.default_branch);
   const [autoDeploy, setAutoDeploy] = useState(initial?.auto_deploy ?? false);
   const put = usePutEnvironment(app.id);
@@ -129,8 +130,8 @@ function EnvironmentForm({
         <Field label="Branche suivie" hint={branches.isPending ? "Chargement des branches…" : undefined}>
           {(c) => (
             <Select {...c} value={branch} onChange={(e) => { setBranch(e.target.value); }}>
-              {!branches.data?.items.some((b) => b.name === branch) && <option value={branch}>{branch}</option>}
-              {branches.data?.items.map((b) => (
+              {!branchOptions.some((b) => b.name === branch) && <option value={branch}>{branch}</option>}
+              {branchOptions.map((b) => (
                 <option key={b.name} value={b.name}>
                   {b.name}
                 </option>
@@ -143,6 +144,12 @@ function EnvironmentForm({
           Déployer à chaque push
         </label>
       </div>
+      {branches.hasNextPage && (
+        <Button type="button" size="sm" variant="ghost" disabled={branches.isFetching} onClick={() => void branches.fetchNextPage()}>
+          Charger plus de branches
+        </Button>
+      )}
+      {branches.isError && <p role="alert" className="text-sm text-fault">{branches.error.message}</p>}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={put.isPending}>
           {put.isPending ? "Vérification de la branche…" : "Enregistrer"}

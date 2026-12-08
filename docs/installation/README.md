@@ -43,8 +43,10 @@ enfin l'e-mail de l'administrateur, puis :
    Docker depuis son dépôt officiel s'il manque (Debian, Ubuntu) ;
 2. autorise les espaces de noms utilisateur si la distribution les restreint
    (BuildKit rootless, voir les prérequis) ;
-3. télécharge le code de la dernière release (sinon de la branche `dev`) à un
-   **commit exact**, et construit l'image sur le serveur ;
+3. télécharge le code de la dernière release stable à un **commit exact**
+   et construit l'image sur le serveur. Tant qu'aucune release stable n'est
+   publiée, GitHub signale son absence et le script utilise `dev`. En cas
+   d'erreur de récupération, réessayez ou indiquez `--version` ;
 4. installe la configuration, génère les secrets et la clé de chiffrement,
    démarre les services et crée l'administrateur (mot de passe saisi sans
    écho).

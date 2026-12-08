@@ -54,17 +54,27 @@ même `DEPLOYOPS_DATA_DIR`), avec **la clé d'origine** dans la configuration :
 cd /opt/deployops && sudo ./backup.sh restore /var/backups/deployops/deployops-20261203T031700Z.tar.gz
 ```
 
-Étapes : contrôle des sommes, arrêt de l'API et du Worker, restauration
-**atomique** de la base (un échec laisse la base précédente intacte et relance
-les services), restauration des fichiers, migrations (archive d'une version
-antérieure), vérification que la clé configurée déchiffre tous les secrets
-restaurés, redémarrage.
+Étapes : contrôle des sommes, arrêt de l'API et du Worker, copie de secours
+des fichiers, chargement du dump, restauration des fichiers, migrations
+(archive d'une version antérieure), vérification que la clé configurée
+déchiffre tous les secrets restaurés, redémarrage. La copie de secours de la
+base n'est supprimée qu'après ce redémarrage.
 
-Si la clé ne correspond pas, la restauration s'arrête avec l'identifiant de
-clé attendu. La base et les fichiers sont alors déjà ceux de l'archive, et
-l'API et le Worker restent arrêtés pour ne pas servir des secrets illisibles :
-renseignez la bonne clé (ou ajoutez-la à
-`DEPLOYOPS_ENCRYPTION_PREVIOUS_KEYS`), puis relancez la restauration.
+En Compose, le dump est chargé dans une base `deployops_restore`, vérifiée
+(table `goose_db_version`), puis la base en service est renommée
+`deployops_previous` et la base préparée prend le nom `deployops`. En mode
+natif, le chargement se fait dans une seule transaction, après un `pg_dump`
+de la base courante.
+
+Si le chargement, le remplacement, les migrations, la clé ou le redémarrage
+échouent, le script remet l'ancienne base et les anciens fichiers, puis
+relance les conteneurs **déjà créés** (Compose : `up --no-recreate`, pour ne
+pas prendre un `.env` modifié entre-temps). Le message final dit si la base,
+les fichiers et les services sont réellement revenus à l'état précédent.
+Une mauvaise clé ne laisse donc pas l'archive en service : corrigez la clé,
+puis relancez la restauration. Si le retour arrière de la base échoue, le
+message le dit ; ne relancez pas une restauration tant que `deployops` et
+`deployops_previous` n'ont pas été identifiées.
 
 Après restauration sur une machine neuve, redéployez les applications depuis
 la console : leurs images et conteneurs ne font pas partie de la sauvegarde.
@@ -85,8 +95,9 @@ la console : leurs images et conteneurs ne font pas partie de la sauvegarde.
 
 `make test-install` (CI) : sauvegarde, absence de la clé dans l'archive,
 suppression d'un canal à secret, restauration, présence du canal et lisibilité
-du secret, refus avec une mauvaise clé puis restauration relancée avec la
-bonne, mise à jour vers une nouvelle image (clé, session et données
-conservées). À la main : archive corrompue refusée
-avant tout arrêt, installation neuve sans rapports, mode natif contre
+du secret, refus d'un dump invalide, d'un échec au renommage et d'un échec au
+redémarrage (les données d'origine restent servies), refus avec une mauvaise
+clé puis restauration relancée avec la bonne, mise à jour vers une nouvelle
+image (clé, session et données conservées). À la main : archive corrompue
+refusée avant tout arrêt, installation neuve sans rapports, mode natif contre
 PostgreSQL (arrêt et redémarrage systemd simulés).
