@@ -172,8 +172,8 @@ func (noQueue) EnqueueDeployment(context.Context, uuid.UUID) error { return nil 
 func (noQueue) RequeueDeployment(context.Context, uuid.UUID) (bool, error) {
 	return false, nil
 }
-func (noQueue) CancelDeployment(context.Context, uuid.UUID) error  { return nil }
-func (noQueue) EnqueueDelivery(context.Context, uuid.UUID) error   { return nil }
+func (noQueue) CancelDeployment(context.Context, uuid.UUID) error { return nil }
+func (noQueue) EnqueueDelivery(context.Context, uuid.UUID) error  { return nil }
 
 func setupDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()

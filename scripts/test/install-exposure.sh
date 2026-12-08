@@ -311,9 +311,12 @@ cp "$compose_dir/.env" "$WORK/reconfigure.before"
 reset
 mode=compose exposure=lan existing=compose ipv4=192.168.1.28 url=http://192.168.1.28
 tmp="$WORK"
+# Appelées par reconfigure_install, pas directement ici.
+# shellcheck disable=SC2329
 docker() { :; }
+# shellcheck disable=SC2329
 wait_for() { die "console indisponible"; }
-expect_die "configuration précédente" "échec de vérification via Traefik" reconfigure_install "$compose_dir"
+expect_die "console indisponible" "échec de vérification via Traefik" reconfigure_install "$compose_dir"
 cmp "$compose_dir/.env" "$WORK/reconfigure.before" || fail "configuration précédente non restaurée"
 ok
 unset -f docker wait_for

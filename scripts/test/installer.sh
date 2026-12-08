@@ -90,7 +90,7 @@ exec "$(command -v systemctl)" "\$@"
 EOF
   chmod +x "$WORK/fail-start/systemctl"
 fi
-if PATH="$WORK/fail-start:$PATH" DEPLOYOPS_ADMIN_PASSWORD="$PASSWORD" +  NO_COLOR=1 bash -s -- "${args[@]}" <"$ROOT/install.sh" >"$WORK/interrupted.log" 2>&1; then
+if PATH="$WORK/fail-start:$PATH" DEPLOYOPS_ADMIN_PASSWORD="$PASSWORD" NO_COLOR=1 bash -s -- "${args[@]}" <"$ROOT/install.sh" >"$WORK/interrupted.log" 2>&1; then
   fail "première installation interrompue signalée comme réussie"
 fi
 [[ -s "$CONFIG" ]] || fail "la panne s'est produite avant l'écriture de la configuration"

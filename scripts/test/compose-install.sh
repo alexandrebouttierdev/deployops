@@ -114,6 +114,8 @@ assert_live_data() {
   [[ "$current" != *"\"id\":\"$id\""* ]] || fail "la sauvegarde a remplacé les données malgré l'échec"
 }
 broken_archive="$WORK/broken.tar.gz"
+# $1 et $2 sont les arguments du bash interne.
+# shellcheck disable=SC2016
 $SUDO bash -ec 'cd "$1"; printf "dump invalide\n" >database.dump; sha256sum database.dump data.tar >SHA256SUMS; tar -czf "$2" manifest SHA256SUMS database.dump data.tar' bash "$WORK/check" "$broken_archive"
 if $SUDO "$INSTALL/backup.sh" restore "$broken_archive"; then fail "dump invalide accepté"; fi
 assert_live_data
