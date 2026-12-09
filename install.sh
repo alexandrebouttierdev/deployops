@@ -75,7 +75,8 @@ Options (sans elles, le script pose les questions nécessaires) :
   --version REF           release (v1.2.0), branche ou commit à installer
   --image IMAGE           image DeployOps existante (avec --source)
   --source DIR            copie locale du dépôt plutôt que téléchargée
-  --install-docker        installe Docker Engine s'il manque (Debian, Ubuntu)
+  --install-docker        installe Docker Engine s'il manque (Debian, Ubuntu :
+                          dépôt officiel, sinon paquets de la distribution)
   -y, --yes               aucune question : les options suffisent
   -h, --help              cette aide
 
@@ -507,6 +508,8 @@ https_host() {
 # quelques millisecondes (« Could not connect » / « Couldn't connect »,
 # « after 2 ms ») et certains curl s'arrêtent là, sans essayer l'IPv4.
 # On réessaie alors avec -4. curl_used_ipv4=true si seule l'IPv4 a répondu.
+# Si les deux échouent, install_docker_engine passe aux paquets de la
+# distribution au lieu d'abandonner.
 curl_https() {
   local url="$1" dest="$2" err="" err4=""
   curl_used_ipv4=false
@@ -523,18 +526,6 @@ curl_https() {
   return 1
 }
 
-# Message quand download.docker.com (ou le dépôt apt qui y pointe) est injoignable
-# après la tentative par défaut et la tentative IPv4.
-docker_fetch_failed() {
-  local url="$1" host
-  host="$(https_host "$url")"
-  printf '%s\n' "impossible de joindre ${host}:443 pour installer Docker Engine.
-${curl_https_detail}
-Un échec en quelques millisecondes (« Could not connect », « Couldn't connect », « after 2 ms ») est un refus immédiat du noyau : pas de route vers cette adresse (souvent l'IPv6 de download.docker.com) ou le port 443 est rejeté. Ce n'est pas un délai d'attente. Le script a réessayé en IPv4 forcé.
-Vérifiez : getent ahosts ${host} ; une route IPv4 jusqu'au port 443 ; l'absence de https_proxy vers un proxy arrêté.
-Puis installez Docker Engine 25+ (https://docs.docker.com/engine/install/) et relancez ce script."
-}
-
 # apt-get vers le dépôt Docker. Après un repli IPv4 de curl, apt est forcé en
 # IPv4 : il retenterait sinon la même IPv6 sans route.
 apt_docker() {
@@ -545,6 +536,118 @@ apt_docker() {
   else
     apt-get "$@" >"$log" 2>&1
   fi
+}
+
+# Fichiers du dépôt officiel. DOCKER_APT_KEY et DOCKER_APT_LIST permettent
+# aux tests de les placer hors de /etc.
+docker_apt_key() { printf '%s\n' "${DOCKER_APT_KEY:-/etc/apt/keyrings/docker.asc}"; }
+docker_apt_list() { printf '%s\n' "${DOCKER_APT_LIST:-/etc/apt/sources.list.d/docker.list}"; }
+
+# Version amont d'un candidat apt (époque, révision Debian et suffixe +dfsg retirés).
+apt_upstream_version() {
+  local v="${1:-}"
+  [[ -n "$v" && "$v" != "(none)" ]] || return 1
+  v="${v#*:}"
+  v="${v%%-*}"
+  v="${v%%+*}"
+  v="${v%%~*}"
+  [[ "$v" =~ ^[0-9]+([.][0-9]+)*$ ]] || return 1
+  printf '%s\n' "$v"
+}
+
+# Candidat apt du paquet, ou échec s'il est absent de l'index.
+apt_candidate() {
+  local cand
+  cand="$(apt-cache policy "$1" 2>/dev/null | awk '/^[[:space:]]*Candidate:/ { print $2; exit }' || true)"
+  [[ -n "$cand" && "$cand" != "(none)" ]] || return 1
+  printf '%s\n' "$cand"
+}
+
+# Paquets Debian/Ubuntu qui fournissent un Engine que verify_docker_toolchain
+# peut accepter : docker.io, le plugin Compose v2, buildx. Un nom par ligne.
+# Compose : docker-compose-v2 (Ubuntu), sinon docker-compose-plugin, sinon
+# docker-compose lorsque sa version est 2 ou plus (Debian). docker-compose 1.x
+# ne fournit pas la commande « docker compose ».
+docker_distro_packages() {
+  local cand ver
+  if ! apt_candidate docker.io >/dev/null; then
+    return 0
+  fi
+  printf '%s\n' docker.io
+  if apt_candidate docker-compose-v2 >/dev/null; then
+    printf '%s\n' docker-compose-v2
+  elif apt_candidate docker-compose-plugin >/dev/null; then
+    printf '%s\n' docker-compose-plugin
+  elif cand="$(apt_candidate docker-compose)"; then
+    ver="$(apt_upstream_version "$cand" || true)"
+    if [[ -n "$ver" ]] && version_at_least "$ver" 2; then
+      printf '%s\n' docker-compose
+    fi
+  fi
+  if apt_candidate docker-buildx >/dev/null; then
+    printf '%s\n' docker-buildx
+  elif apt_candidate docker-buildx-plugin >/dev/null; then
+    printf '%s\n' docker-buildx-plugin
+  fi
+}
+
+# Le candidat apt de docker.io est plus ancien que l'Engine 25 exigé.
+# L'avertissement n'assouplit pas ce contrôle : verify_docker_toolchain
+# refuse toujours une version inférieure, après l'installation.
+warn_if_distro_docker_predates_engine_25() {
+  local cand="$1" ver
+  ver="$(apt_upstream_version "$cand" || true)"
+  [[ -n "$ver" ]] || return 0
+  if version_at_least "$ver" 25; then
+    return 0
+  fi
+  warn "le paquet docker.io (${cand}) est antérieur à Docker Engine 25, qui reste requis. Cette version, la plus récente proposée par la distribution, est tout de même installée : download.docker.com est injoignable."
+}
+
+# Installe l'Engine depuis les paquets de la distribution. Le dépôt officiel,
+# s'il a été écrit pendant cette tentative, a déjà été retiré.
+install_docker_from_distro() {
+  local pkgs=() pkg cand apt_log
+  # verify_docker_toolchain s'en sert pour expliquer un refus de version,
+  # sans abaisser le seuil.
+  docker_distro_fallback=true
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq ||
+    die "impossible de mettre à jour l'index apt de la distribution pour installer Docker"
+  cand="$(apt_candidate docker.io || true)"
+  if [[ -n "$cand" ]]; then
+    warn_if_distro_docker_predates_engine_25 "$cand"
+  fi
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] && pkgs+=("$pkg")
+  done < <(docker_distro_packages)
+  [[ ${#pkgs[@]} -gt 0 ]] ||
+    die "download.docker.com:443 est injoignable et le paquet docker.io est introuvable dans cette distribution. Installez Docker Engine 25+ (https://docs.docker.com/engine/install/) puis relancez ce script."
+  log "Installation : ${pkgs[*]}"
+  apt_log="$(mktemp)"
+  if ! apt-get install -y -qq "${pkgs[@]}" >"$apt_log" 2>&1; then
+    tail -n 20 "$apt_log" >&2 || true
+    rm -f -- "$apt_log"
+    die "l'installation des paquets ${pkgs[*]} a échoué"
+  fi
+  rm -f -- "$apt_log"
+  systemctl enable --now docker >/dev/null 2>&1
+  log "Docker $(docker version --format '{{.Server.Version}}') installé depuis les paquets de la distribution."
+}
+
+# download.docker.com n'a pas répondu (connexion par défaut et IPv4).
+# drop_list : fichier apt écrit pendant cette tentative, retiré pour qu'apt
+# n'interroge plus ce dépôt.
+use_distro_docker() {
+  local drop_list="${1:-}"
+  log "download.docker.com:443 est injoignable, y compris en IPv4 forcé. Installation de Docker Engine depuis les paquets de la distribution."
+  if [[ -n "${curl_https_detail:-}" ]]; then
+    printf '%s\n' "$curl_https_detail" | sed 's/^/    /' >&2
+  fi
+  if [[ -n "$drop_list" ]]; then
+    rm -f -- "$drop_list"
+  fi
+  install_docker_from_distro
 }
 
 install_docker_engine() {
@@ -559,39 +662,42 @@ install_docker_engine() {
     *) die "installation automatique de Docker limitée à Debian et Ubuntu : https://docs.docker.com/engine/install/" ;;
   esac
   [[ -n "$codename" ]] || die "version de $distro inconnue"
-  local key_url apt_log
+  local key_url apt_log key_path list_path repo_ready
   key_url="https://download.docker.com/linux/${distro}/gpg"
-  step "Installation de Docker Engine (dépôt officiel de Docker)"
+  key_path="$(docker_apt_key)"
+  list_path="$(docker_apt_list)"
+  step "Installation de Docker Engine"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq ca-certificates curl >/dev/null
-  install -d -m 0755 /etc/apt/keyrings
-  if ! curl_https "$key_url" /etc/apt/keyrings/docker.asc; then
-    die "$(docker_fetch_failed "$key_url")"
+  install -d -m 0755 "${key_path%/*}"
+  if ! curl_https "$key_url" "$key_path"; then
+    use_distro_docker
+    return 0
   fi
-  [[ -s /etc/apt/keyrings/docker.asc ]] || die "clé Docker vide (${key_url})"
+  [[ -s "$key_path" ]] || die "clé Docker vide (${key_url})"
   if [[ "$curl_used_ipv4" == true ]]; then
     log "download.docker.com joint en IPv4 : la connexion par défaut a échoué tout de suite (souvent une IPv6 sans route)."
   fi
-  chmod a+r /etc/apt/keyrings/docker.asc
-  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
-    "$(dpkg --print-architecture)" "$distro" "$codename" >/etc/apt/sources.list.d/docker.list
+  chmod a+r "$key_path"
+  printf 'deb [arch=%s signed-by=%s] https://download.docker.com/linux/%s %s stable\n' \
+    "$(dpkg --print-architecture)" "$key_path" "$distro" "$codename" >"$list_path"
   apt_log="$(mktemp)"
-  if ! apt_docker "$apt_log" update -qq; then
-    if [[ "$curl_used_ipv4" != true ]]; then
-      curl_used_ipv4=true
-      if apt_docker "$apt_log" update -qq; then
-        log "Dépôt Docker joint en IPv4."
-      else
-        curl_https_detail="$(tail -n 15 "$apt_log")"
-        rm -f -- "$apt_log"
-        die "$(docker_fetch_failed "https://download.docker.com/linux/${distro}")"
-      fi
-    else
-      curl_https_detail="$(tail -n 15 "$apt_log")"
-      rm -f -- "$apt_log"
-      die "$(docker_fetch_failed "https://download.docker.com/linux/${distro}")"
+  repo_ready=false
+  if apt_docker "$apt_log" update -qq; then
+    repo_ready=true
+  elif [[ "$curl_used_ipv4" != true ]]; then
+    curl_used_ipv4=true
+    if apt_docker "$apt_log" update -qq; then
+      log "Dépôt Docker joint en IPv4."
+      repo_ready=true
     fi
+  fi
+  if [[ "$repo_ready" != true ]]; then
+    curl_https_detail="$(tail -n 15 "$apt_log")"
+    rm -f -- "$apt_log"
+    use_distro_docker "$list_path"
+    return 0
   fi
   if ! apt_docker "$apt_log" install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
     curl_https_detail="$(tail -n 20 "$apt_log")"
@@ -601,7 +707,7 @@ ${curl_https_detail}"
   fi
   rm -f -- "$apt_log"
   systemctl enable --now docker >/dev/null 2>&1
-  log "Docker $(docker version --format '{{.Server.Version}}') installé."
+  log "Docker $(docker version --format '{{.Server.Version}}') installé depuis le dépôt officiel."
 }
 
 # Invite « installer Docker Engine » : mode Compose seulement, client absent.
@@ -627,9 +733,14 @@ verify_docker_toolchain() {
   docker info >/dev/null 2>&1 || die "le démon Docker ne répond pas (systemctl start docker ?)"
   local docker_version
   docker_version="$(docker version --format '{{.Server.Version}}')"
-  ((${docker_version%%.*} >= 25)) || die "Docker $docker_version : la version 25 ou plus récente est requise"
-  docker compose version >/dev/null 2>&1 || die "le plugin Docker Compose v2 est requis (paquet docker-compose-plugin)"
-  docker buildx version >/dev/null 2>&1 || die "le plugin buildx est requis (paquet docker-buildx-plugin)"
+  if ! ((${docker_version%%.*} >= 25)); then
+    if [[ "${docker_distro_fallback:-}" == true ]]; then
+      die "Docker $docker_version : la version 25 ou plus récente est requise. Le paquet docker.io de la distribution est plus ancien ; download.docker.com était injoignable. L'exigence Docker Engine 25+ est inchangée."
+    fi
+    die "Docker $docker_version : la version 25 ou plus récente est requise"
+  fi
+  docker compose version >/dev/null 2>&1 || die "le plugin Docker Compose v2 est requis (paquet docker-compose-plugin, docker-compose-v2 ou docker-compose 2)"
+  docker buildx version >/dev/null 2>&1 || die "le plugin buildx est requis (paquet docker-buildx-plugin ou docker-buildx)"
   compose_version="$(docker compose version --short | sed 's/^v//')"
   log "Docker $docker_version, Compose $compose_version et buildx présents."
 }
@@ -1428,7 +1539,7 @@ main() {
   # La surcharge compose.lan.yaml (balise !override) demande Compose 2.24.4.
   if [[ "$mode" == compose && "$exposure" == lan ]] &&
     [[ "$(printf '%s\n' 2.24.4 "$compose_version" | sort -V | head -n 1)" != 2.24.4 ]]; then
-    die "Docker Compose $compose_version : le mode lan requiert la version 2.24.4 ou plus récente (paquet docker-compose-plugin)"
+    die "Docker Compose $compose_version : le mode lan requiert la version 2.24.4 ou plus récente (paquet docker-compose-plugin ou docker-compose-v2)"
   fi
 
   if $reconfigure; then

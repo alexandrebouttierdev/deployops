@@ -171,9 +171,14 @@ pour qu'une installation tienne en une commande, comme celle de MonoOps.
   `DEPLOYOPS_TUNNEL_TOKEN` : jamais en argument, visible dans la liste des
   processus.
 - **Prérequis système** : Docker Engine est installé depuis le dépôt officiel
-  de Docker sur demande (`--install-docker` ou confirmation) ; les espaces de
-  noms utilisateur sont autorisés par `/etc/sysctl.d/60-deployops-userns.conf`
-  si la distribution les restreint (BuildKit rootless).
+  de Docker sur demande (`--install-docker` ou confirmation). Si
+  `download.docker.com:443` est injoignable, y compris en IPv4 forcé, les
+  paquets de la distribution sont utilisés (`docker.io`, Compose v2, buildx).
+  Docker Engine 25+ reste exigé : un paquet plus ancien est signalé et
+  installé, puis refusé par ce contrôle. Le mode natif n'installe pas Docker.
+  Les espaces de noms utilisateur sont autorisés par
+  `/etc/sysctl.d/60-deployops-userns.conf` si la distribution les restreint
+  (BuildKit rootless).
 
 `uninstall.sh`, servi de la même façon, retire DeployOps dans le mode détecté.
 Sans option, la configuration, la clé, la base et les données restent : le

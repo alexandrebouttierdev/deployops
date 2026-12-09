@@ -41,9 +41,12 @@ enfin l'e-mail de l'administrateur, puis :
 
 1. en mode Docker Compose, vérifie Docker Engine 25+, Compose v2 et buildx,
    et propose d'installer Docker depuis son dépôt officiel s'il manque
-   (Debian, Ubuntu). Si la connexion vers `download.docker.com` est refusée
-   tout de suite (souvent l'IPv6, sans route, en quelques millisecondes), le
-   script réessaie en IPv4 ;
+   (Debian, Ubuntu). Si `download.docker.com:443` est injoignable, y compris
+   en IPv4 forcé, il installe les paquets de la distribution (`docker.io`,
+   Compose v2 via `docker-compose-v2` ou `docker-compose`, et buildx). Le
+   dépôt officiel reste le premier choix lorsqu'il répond. Docker Engine 25+
+   reste exigé : si le paquet de la distribution est plus ancien, le script
+   le dit et l'installe tout de même, puis le contrôle de version s'applique ;
 2. en mode natif, n'exige pas Docker et ne propose pas de l'installer. Il
    installe PostgreSQL, Redis et OpenSSL de la distribution s'ils manquent.
    Si `docker` est déjà utilisable, il construit l'image ; sinon il compile
@@ -138,8 +141,10 @@ Docker par `make test-install-exposure`.
   le démon de build est limité à 4 Go par défaut).
 - Docker Engine 25 ou plus récent, avec le plugin Compose v2, pour le mode
   Docker Compose et pour le mode natif lorsque Traefik et BuildKit tournent
-  en conteneurs. Sans Docker, `install.sh --mode native` installe PostgreSQL
-  et Redis de la distribution et compile les binaires sur l'hôte.
+  en conteneurs. `install.sh` l'installe depuis le dépôt officiel, ou depuis
+  les paquets de la distribution si ce dépôt est injoignable. Sans Docker,
+  `install.sh --mode native` installe PostgreSQL et Redis de la distribution
+  et compile les binaires sur l'hôte.
 - Exposition `direct` : ports 80 et 443 ouverts vers Internet, et un nom de
   domaine pour la console (ex. `deploy.example.com`) dont les enregistrements
   A/AAAA pointent vers le serveur. Rien d'autre n'a besoin d'être exposé
