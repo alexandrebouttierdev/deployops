@@ -8,9 +8,10 @@
 #                      (/opt/deployops) : PostgreSQL, Redis, BuildKit, Traefik,
 #                      API et Worker ;
 #   native           : API et Worker en services systemd, PostgreSQL et Redis
-#                      de la distribution (Debian, Ubuntu). Docker reste requis :
-#                      Traefik, BuildKit et les applications déployées sont des
-#                      conteneurs.
+#                      de la distribution (Debian, Ubuntu). Docker n'est pas
+#                      requis. S'il est déjà utilisable, Traefik et BuildKit
+#                      restent des conteneurs ; sinon les binaires sont compilés
+#                      sur l'hôte et l'API écoute en local.
 #
 # Trois expositions, au choix (ADR-016, ADR-017) ; Cloudflare Tunnel n'est
 # jamais activé sans être choisi :
@@ -47,6 +48,8 @@ Installe ou met à jour DeployOps.
 
 Options (sans elles, le script pose les questions nécessaires) :
   --mode compose|native   Docker Compose (défaut) ou services systemd natifs
+                          (PostgreSQL et Redis de la distribution ; Docker
+                          n'est ni demandé ni installé)
   --exposure MODE         exposition de la console et des applications :
                             lan               réseau local uniquement, HTTP,
                                               sans certificat ni Cloudflare
@@ -493,6 +496,57 @@ install_reconfigure() {
 
 # ------------------------------------------------------------------ Docker
 
+# Hôte d'une URL https, sans chemin.
+https_host() {
+  local host="${1#https://}"
+  printf '%s' "${host%%/*}"
+}
+
+# curl_https URL DEST : télécharge URL vers DEST.
+# download.docker.com publie des AAAA. Sans route IPv6, connect() échoue en
+# quelques millisecondes (« Could not connect » / « Couldn't connect »,
+# « after 2 ms ») et certains curl s'arrêtent là, sans essayer l'IPv4.
+# On réessaie alors avec -4. curl_used_ipv4=true si seule l'IPv4 a répondu.
+curl_https() {
+  local url="$1" dest="$2" err="" err4=""
+  curl_used_ipv4=false
+  curl_https_detail=""
+  if err="$(curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 15 "$url" -o "$dest" 2>&1)"; then
+    return 0
+  fi
+  if err4="$(curl --proto '=https' --tlsv1.2 -4 -fsSL --connect-timeout 20 --retry 3 --retry-all-errors "$url" -o "$dest" 2>&1)"; then
+    curl_used_ipv4=true
+    return 0
+  fi
+  rm -f -- "$dest"
+  curl_https_detail="connexion par défaut : ${err}"$'\n'"connexion IPv4 : ${err4}"
+  return 1
+}
+
+# Message quand download.docker.com (ou le dépôt apt qui y pointe) est injoignable
+# après la tentative par défaut et la tentative IPv4.
+docker_fetch_failed() {
+  local url="$1" host
+  host="$(https_host "$url")"
+  printf '%s\n' "impossible de joindre ${host}:443 pour installer Docker Engine.
+${curl_https_detail}
+Un échec en quelques millisecondes (« Could not connect », « Couldn't connect », « after 2 ms ») est un refus immédiat du noyau : pas de route vers cette adresse (souvent l'IPv6 de download.docker.com) ou le port 443 est rejeté. Ce n'est pas un délai d'attente. Le script a réessayé en IPv4 forcé.
+Vérifiez : getent ahosts ${host} ; une route IPv4 jusqu'au port 443 ; l'absence de https_proxy vers un proxy arrêté.
+Puis installez Docker Engine 25+ (https://docs.docker.com/engine/install/) et relancez ce script."
+}
+
+# apt-get vers le dépôt Docker. Après un repli IPv4 de curl, apt est forcé en
+# IPv4 : il retenterait sinon la même IPv6 sans route.
+apt_docker() {
+  local log="$1"
+  shift
+  if [[ "$curl_used_ipv4" == true ]]; then
+    apt-get -o Acquire::ForceIPv4=true "$@" >"$log" 2>&1
+  else
+    apt-get "$@" >"$log" 2>&1
+  fi
+}
+
 install_docker_engine() {
   [[ -r /etc/os-release ]] || die "distribution inconnue : installez Docker Engine (https://docs.docker.com/engine/install/)"
   local distro codename
@@ -505,19 +559,100 @@ install_docker_engine() {
     *) die "installation automatique de Docker limitée à Debian et Ubuntu : https://docs.docker.com/engine/install/" ;;
   esac
   [[ -n "$codename" ]] || die "version de $distro inconnue"
+  local key_url apt_log
+  key_url="https://download.docker.com/linux/${distro}/gpg"
   step "Installation de Docker Engine (dépôt officiel de Docker)"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq ca-certificates curl >/dev/null
   install -d -m 0755 /etc/apt/keyrings
-  fetch "https://download.docker.com/linux/$distro/gpg" -o /etc/apt/keyrings/docker.asc
+  if ! curl_https "$key_url" /etc/apt/keyrings/docker.asc; then
+    die "$(docker_fetch_failed "$key_url")"
+  fi
+  [[ -s /etc/apt/keyrings/docker.asc ]] || die "clé Docker vide (${key_url})"
+  if [[ "$curl_used_ipv4" == true ]]; then
+    log "download.docker.com joint en IPv4 : la connexion par défaut a échoué tout de suite (souvent une IPv6 sans route)."
+  fi
   chmod a+r /etc/apt/keyrings/docker.asc
   printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
     "$(dpkg --print-architecture)" "$distro" "$codename" >/etc/apt/sources.list.d/docker.list
-  apt-get update -qq
-  apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+  apt_log="$(mktemp)"
+  if ! apt_docker "$apt_log" update -qq; then
+    if [[ "$curl_used_ipv4" != true ]]; then
+      curl_used_ipv4=true
+      if apt_docker "$apt_log" update -qq; then
+        log "Dépôt Docker joint en IPv4."
+      else
+        curl_https_detail="$(tail -n 15 "$apt_log")"
+        rm -f -- "$apt_log"
+        die "$(docker_fetch_failed "https://download.docker.com/linux/${distro}")"
+      fi
+    else
+      curl_https_detail="$(tail -n 15 "$apt_log")"
+      rm -f -- "$apt_log"
+      die "$(docker_fetch_failed "https://download.docker.com/linux/${distro}")"
+    fi
+  fi
+  if ! apt_docker "$apt_log" install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+    curl_https_detail="$(tail -n 20 "$apt_log")"
+    rm -f -- "$apt_log"
+    die "l'installation des paquets docker-ce, buildx et compose a échoué.
+${curl_https_detail}"
+  fi
+  rm -f -- "$apt_log"
   systemctl enable --now docker >/dev/null 2>&1
   log "Docker $(docker version --format '{{.Server.Version}}') installé."
+}
+
+# Invite « installer Docker Engine » : mode Compose seulement, client absent.
+# Le mode natif ne demande pas Docker et ne l'installe pas.
+docker_install_prompt_applies() {
+  [[ "$mode" == compose ]] || return 1
+  command -v docker >/dev/null 2>&1 && return 1
+  return 0
+}
+
+# Avertissement mémoire lié à docker build. Pas en mode natif : la compilation
+# sur l'hôte, lorsqu'elle a lieu, a son propre message.
+# warn_compose_image_memory KOCTETS : avertit sous 3,5 Go, en mode Compose seulement.
+warn_compose_image_memory() {
+  [[ "$mode" == compose ]] || return 0
+  local mem_kb="$1"
+  if ((mem_kb > 0 && mem_kb < 3500000)); then
+    warn "$((mem_kb / 1024)) Mo de RAM : 4 Go sont un minimum (8 Go conseillés), la construction de l'image peut échouer."
+  fi
+}
+
+verify_docker_toolchain() {
+  docker info >/dev/null 2>&1 || die "le démon Docker ne répond pas (systemctl start docker ?)"
+  local docker_version
+  docker_version="$(docker version --format '{{.Server.Version}}')"
+  ((${docker_version%%.*} >= 25)) || die "Docker $docker_version : la version 25 ou plus récente est requise"
+  docker compose version >/dev/null 2>&1 || die "le plugin Docker Compose v2 est requis (paquet docker-compose-plugin)"
+  docker buildx version >/dev/null 2>&1 || die "le plugin buildx est requis (paquet docker-buildx-plugin)"
+  compose_version="$(docker compose version --short | sed 's/^v//')"
+  log "Docker $docker_version, Compose $compose_version et buildx présents."
+}
+
+configure_unprivileged_userns() {
+  # BuildKit rootless (ADR-008) a besoin des espaces de noms utilisateur non
+  # privilégiés, que certaines distributions restreignent.
+  # sysctl -p renvoie un échec sur Ubuntu 24.04 même quand la clé est
+  # appliquée, et set -e arrêterait alors l'installation sans message.
+  # sysctl -w est la forme qui réussit sur ces systèmes.
+  local userns_conf=/etc/sysctl.d/60-deployops-userns.conf
+  if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
+    printf 'kernel.apparmor_restrict_unprivileged_userns = 0\n' >>"$userns_conf"
+    sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 ||
+      die "impossible d'autoriser les espaces de noms utilisateur (BuildKit rootless)"
+    log "Espaces de noms utilisateur autorisés pour BuildKit rootless ($userns_conf)."
+  fi
+  if [[ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" == 0 ]]; then
+    printf 'kernel.unprivileged_userns_clone = 1\n' >>"$userns_conf"
+    sysctl -q -w kernel.unprivileged_userns_clone=1 ||
+      die "impossible d'autoriser les espaces de noms utilisateur (BuildKit rootless)"
+    log "Espaces de noms utilisateur autorisés pour BuildKit rootless ($userns_conf)."
+  fi
 }
 
 # Commit exact de REF (release, branche ou commit), via l'API GitHub.
@@ -612,26 +747,188 @@ compose_install() {
 
 # ------------------------------------------------------------------ Mode natif (systemd)
 
+# configure_redis_appendonly FICHIER : AOF pour que les tâches en attente
+# survivent à un redémarrage. Redémarre Redis si le fichier change.
+configure_redis_appendonly() {
+  local conf="$1"
+  [[ -f "$conf" ]] || return 0
+  if ! grep -q '^appendonly yes' "$conf"; then
+    sed -i 's/^appendonly no/appendonly yes/' "$conf"
+    grep -q '^appendonly yes' "$conf" || echo 'appendonly yes' >>"$conf"
+    systemctl restart redis-server
+  fi
+}
+
+# Paquets manquants pour l'API et le Worker natifs (un par ligne).
+native_missing_packages() {
+  if ! command -v psql >/dev/null 2>&1 || ! systemctl cat postgresql.service >/dev/null 2>&1; then
+    printf '%s\n' postgresql
+  fi
+  if ! command -v redis-server >/dev/null 2>&1 || ! systemctl cat redis-server.service >/dev/null 2>&1; then
+    printf '%s\n' redis-server
+  fi
+  if ! command -v openssl >/dev/null 2>&1; then
+    printf '%s\n' openssl
+  fi
+  if ! command -v setpriv >/dev/null 2>&1; then
+    printf '%s\n' util-linux
+  fi
+}
+
+# Installe et démarre PostgreSQL, Redis et les outils que les services natifs
+# utilisent, s'ils manquent. Idempotent : une mise à jour ne réécrit pas le
+# mot de passe (créé plus loin, à la première installation seulement).
+install_native_dependencies() {
+  local missing=() pkg
+  command -v apt-get >/dev/null 2>&1 || die "le mode natif s'installe avec apt (Debian ou Ubuntu)"
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] && missing+=("$pkg")
+  done < <(native_missing_packages)
+  export DEBIAN_FRONTEND=noninteractive
+  if ((${#missing[@]})); then
+    step "PostgreSQL, Redis et composants natifs"
+    log "Installation : ${missing[*]}"
+    apt-get update -qq || die "impossible de mettre à jour l'index apt pour installer PostgreSQL et Redis"
+    apt-get install -y -qq "${missing[@]}" >/dev/null ||
+      die "installation impossible : ${missing[*]}"
+  fi
+  systemctl enable --now postgresql redis-server >/dev/null 2>&1 ||
+    die "PostgreSQL ou Redis ne démarre pas (systemctl status postgresql redis-server)"
+  configure_redis_appendonly /etc/redis/redis.conf
+}
+
+version_at_least() {
+  [[ -n "$1" && -n "$2" ]] || return 1
+  [[ "$(printf '%s\n' "$2" "$1" | sort -V | head -n 1)" == "$2" ]]
+}
+
+required_go_version() { awk '/^go / { print $2; exit }' "$1/go.mod"; }
+required_node_version() {
+  sed -n 's/.*"node": ">=\([0-9][0-9.]*\)".*/\1/p' "$1/web/package.json" | head -n 1
+}
+required_pnpm_version() {
+  sed -n 's/.*"packageManager": "pnpm@\([0-9][0-9.]*\).*/\1/p' "$1/web/package.json" | head -n 1
+}
+
+linux_arch_go() {
+  case "$(uname -m)" in
+    x86_64 | amd64) printf 'amd64' ;;
+    aarch64 | arm64) printf 'arm64' ;;
+    *) die "architecture non prise en charge pour Go : $(uname -m)" ;;
+  esac
+}
+linux_arch_node() {
+  case "$(uname -m)" in
+    x86_64 | amd64) printf 'x64' ;;
+    aarch64 | arm64) printf 'arm64' ;;
+    *) die "architecture non prise en charge pour Node.js : $(uname -m)" ;;
+  esac
+}
+
+download_or_die() {
+  local url="$1" dest="$2" what="$3" host
+  if ! curl_https "$url" "$dest"; then
+    host="$(https_host "$url")"
+    die "impossible de télécharger ${what} depuis ${host}:443.
+${curl_https_detail}
+Vérifiez la résolution de ${host} (getent ahosts ${host}) et une route jusqu'au port 443."
+  fi
+  if [[ "$curl_used_ipv4" == true ]]; then
+    log "$(https_host "$url") joint en IPv4."
+  fi
+}
+
+# Compile l'API, le Worker et l'interface depuis SRC, sans Docker.
+# Dépose les binaires dans $tmp et l'interface dans $tmp/web.
+build_native_from_source() {
+  local src="$1" gover nver pver have pkgs=() mem_kb url archive node_pin="22.23.5"
+  gover="$(required_go_version "$src")"
+  nver="$(required_node_version "$src")"
+  pver="$(required_pnpm_version "$src")"
+  [[ "$gover" =~ ^[0-9]+\.[0-9]+ ]] || die "version de Go illisible dans $src/go.mod"
+  [[ "$nver" =~ ^[0-9]+\.[0-9]+ ]] || die "version de Node.js illisible dans $src/web/package.json"
+  [[ "$pver" =~ ^[0-9]+\.[0-9]+ ]] || die "version de pnpm illisible dans $src/web/package.json"
+  command -v git >/dev/null 2>&1 || pkgs+=(git)
+  [[ -s /etc/ssl/certs/ca-certificates.crt ]] || pkgs+=(ca-certificates)
+  if ((${#pkgs[@]})); then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq || die "impossible de mettre à jour l'index apt"
+    apt-get install -y -qq "${pkgs[@]}" >/dev/null || die "installation impossible : ${pkgs[*]}"
+  fi
+  mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || echo 0)"
+  if ((mem_kb > 0 && mem_kb < 3500000)); then
+    warn "$((mem_kb / 1024)) Mo de RAM : la compilation de l'API et de l'interface peut manquer de mémoire."
+  fi
+  have="$(go version 2>/dev/null | awk '{ print $3 }' || true)"
+  have="${have#go}"
+  if ! version_at_least "$have" "$gover"; then
+    step "Installation de Go ${gover}"
+    url="https://go.dev/dl/go${gover}.linux-$(linux_arch_go).tar.gz"
+    archive="$tmp/go.tgz"
+    download_or_die "$url" "$archive" "Go ${gover}"
+    rm -rf "$tmp/go-extract"
+    mkdir "$tmp/go-extract"
+    tar -xzf "$archive" -C "$tmp/go-extract"
+    rm -rf /usr/local/lib/deployops/go
+    install -d /usr/local/lib/deployops
+    mv "$tmp/go-extract/go" /usr/local/lib/deployops/go
+  fi
+  have="$(node -v 2>/dev/null || true)"
+  have="${have#v}"
+  if ! version_at_least "$have" "$nver"; then
+    step "Installation de Node.js ${nver} ou plus récent"
+    # Archive officielle de la version épinglée par le dépôt (engines exige un minimum).
+    version_at_least "$node_pin" "$nver" || node_pin="$nver"
+    url="https://nodejs.org/dist/v${node_pin}/node-v${node_pin}-linux-$(linux_arch_node).tar.gz"
+    archive="$tmp/node.tgz"
+    download_or_die "$url" "$archive" "Node.js ${node_pin}"
+    rm -rf /usr/local/lib/deployops/node
+    mkdir -p /usr/local/lib/deployops/node
+    tar -xzf "$archive" -C /usr/local/lib/deployops/node --strip-components=1
+  fi
+  [[ -x /usr/local/lib/deployops/go/bin/go ]] && PATH="/usr/local/lib/deployops/go/bin:$PATH"
+  [[ -x /usr/local/lib/deployops/node/bin/node ]] && PATH="/usr/local/lib/deployops/node/bin:$PATH"
+  export PATH
+  hash -r
+  step "Compilation de l'API et du Worker"
+  if ! (
+    cd "$src" &&
+      CGO_ENABLED=0 GOFLAGS=-trimpath go build -ldflags "-s -w" -o "$tmp/deployops-api" ./cmd/api &&
+      CGO_ENABLED=0 GOFLAGS=-trimpath go build -ldflags "-s -w" -o "$tmp/deployops-worker" ./cmd/worker
+  ) >"$tmp/go-build.log" 2>&1; then
+    tail -n 40 "$tmp/go-build.log" >&2
+    die "la compilation a échoué"
+  fi
+  step "Construction de l'interface web"
+  if ! (
+    cd "$src/web" &&
+      COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable &&
+      COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack prepare "pnpm@${pver}" --activate &&
+      pnpm install --frozen-lockfile &&
+      pnpm build
+  ) >"$tmp/web-build.log" 2>&1; then
+    tail -n 40 "$tmp/web-build.log" >&2
+    die "la construction de l'interface web a échoué"
+  fi
+  [[ -f "$src/web/dist/index.html" ]] || die "interface web absente après la compilation"
+  rm -rf "$tmp/web"
+  mkdir "$tmp/web"
+  cp -a "$src/web/dist/." "$tmp/web/"
+  log "Binaires et interface compilés sur l'hôte."
+}
+
 native_install() {
   local pw="" key id api_addr draft="$ETC_DIR/.initializing.env"
   export DEBIAN_FRONTEND=noninteractive
 
+  # Avant la sauvegarde : une mise à jour doit retrouver PostgreSQL et Redis.
+  install_native_dependencies
   if ! $first_install; then
     step "Sauvegarde avant mise à jour"
     install -m 0755 "$src/deploy/backup.sh" /usr/local/bin/deployops-backup
     quietly "$tmp/backup.log" env DEPLOYOPS_MODE=native deployops-backup backup || die "la sauvegarde a échoué : mise à jour annulée"
     log "Archive dans /var/backups/deployops."
   elif [[ -z "$existing" ]]; then
-    step "PostgreSQL et Redis (paquets de la distribution)"
-    apt-get update -qq
-    apt-get install -y -qq postgresql redis-server openssl >/dev/null
-    systemctl enable --now postgresql redis-server >/dev/null 2>&1
-    # Persistance de Redis : les tâches en attente survivent à un redémarrage.
-    if [[ -f /etc/redis/redis.conf ]] && ! grep -q '^appendonly yes' /etc/redis/redis.conf; then
-      sed -i 's/^appendonly no/appendonly yes/' /etc/redis/redis.conf
-      grep -q '^appendonly yes' /etc/redis/redis.conf || echo 'appendonly yes' >>/etc/redis/redis.conf
-      systemctl restart redis-server
-    fi
     wait_for "PostgreSQL" 60 runuser -u postgres -- psql -qAtc 'SELECT 1'
     # Le mot de passe n'apparaît que dans deployops.env (0600, root).
     pw="$(openssl rand -hex 24)"
@@ -646,13 +943,19 @@ native_install() {
     log "Base « deployops » prête."
   fi
 
-  step "Binaires et interface web (extraits de $image)"
-  id="$(docker create "$image")"
-  docker cp "$id:/usr/local/bin/deployops-api" "$tmp/deployops-api"
-  docker cp "$id:/usr/local/bin/deployops-worker" "$tmp/deployops-worker"
-  docker cp "$id:/usr/share/deployops/web" "$tmp/web"
-  docker rm "$id" >/dev/null
-  [[ -f "$tmp/web/index.html" ]] || die "interface web absente de l'image $image"
+  if [[ "${native_without_docker:-false}" == true ]]; then
+    step "Binaires et interface web (compilés sur l'hôte)"
+    [[ -f "$tmp/deployops-api" && -f "$tmp/deployops-worker" && -f "$tmp/web/index.html" ]] ||
+      die "binaires ou interface absents après la compilation"
+  else
+    step "Binaires et interface web (extraits de $image)"
+    id="$(docker create "$image")"
+    docker cp "$id:/usr/local/bin/deployops-api" "$tmp/deployops-api"
+    docker cp "$id:/usr/local/bin/deployops-worker" "$tmp/deployops-worker"
+    docker cp "$id:/usr/share/deployops/web" "$tmp/web"
+    docker rm "$id" >/dev/null
+    [[ -f "$tmp/web/index.html" ]] || die "interface web absente de l'image $image"
+  fi
   install -m 0755 "$tmp/deployops-api" "$tmp/deployops-worker" /usr/local/bin/
   install -m 0755 "$src/deploy/backup.sh" /usr/local/bin/deployops-backup
   # Remplacement de l'interface : la nouvelle à côté, puis échange.
@@ -700,10 +1003,46 @@ native_install() {
 
   step "Services systemd"
   install -m 0644 "$src"/deploy/systemd/*.service /etc/systemd/system/
+  if [[ "${native_without_docker:-false}" == true ]]; then
+    # Les unités Traefik, BuildKit et cloudflared lancent des conteneurs.
+    # Sans Docker, l'API et le Worker démarrent seuls : Requires= et le groupe
+    # docker empêcheraient systemd de les lancer.
+    install -d /etc/systemd/system/deployops-api.service.d \
+      /etc/systemd/system/deployops-worker.service.d
+    cat >/etc/systemd/system/deployops-api.service.d/without-docker.conf <<'EOF'
+[Unit]
+Requires=
+After=
+After=network-online.target postgresql.service redis-server.service
+EOF
+    cat >/etc/systemd/system/deployops-worker.service.d/without-docker.conf <<'EOF'
+[Unit]
+Requires=
+After=
+After=network-online.target postgresql.service redis-server.service deployops-api.service
+
+[Service]
+SupplementaryGroups=
+EOF
+    env_set "$NATIVE_ENV" DEPLOYOPS_API_ADDR "127.0.0.1:8080"
+  else
+    rm -f -- /etc/systemd/system/deployops-api.service.d/without-docker.conf \
+      /etc/systemd/system/deployops-worker.service.d/without-docker.conf
+    if [[ -f "$NATIVE_ENV" && "$(env_get "$NATIVE_ENV" DEPLOYOPS_API_ADDR)" == "127.0.0.1:8080" ]]; then
+      env_set "$NATIVE_ENV" DEPLOYOPS_API_ADDR "172.31.250.1:8080"
+    fi
+  fi
   systemctl daemon-reload
-  local units=("${UNITS[@]}")
-  if [[ -f "$ETC_DIR/cloudflared.env" ]]; then
-    units+=(deployops-cloudflared)
+  local units=()
+  if [[ "${native_without_docker:-false}" == true ]]; then
+    units=(deployops-api deployops-worker)
+    systemctl disable --now --quiet deployops-buildkitd deployops-traefik deployops-cloudflared >/dev/null 2>&1 || true
+    log "Sans Docker : Traefik et BuildKit ne sont pas démarrés. L'API écoute sur 127.0.0.1:8080."
+  else
+    units=("${UNITS[@]}")
+    if [[ -f "$ETC_DIR/cloudflared.env" ]]; then
+      units+=(deployops-cloudflared)
+    fi
   fi
   systemctl enable --quiet "${units[@]}"
   if [[ -n "$existing" ]]; then
@@ -739,6 +1078,9 @@ native_install() {
 restart_exposure() {
   local requested="$1" out="$2"
   local units=(deployops-traefik deployops-api deployops-worker)
+  if [[ "${native_without_docker:-false}" == true ]]; then
+    units=(deployops-api deployops-worker)
+  fi
   if [[ "$mode" == compose ]]; then
     # cloudflared n'est plus dans un profil actif : retiré explicitement.
     if [[ "$requested" != cloudflare-tunnel ]]; then
@@ -750,6 +1092,14 @@ restart_exposure() {
       return 1
     fi
   else
+    if [[ "${native_without_docker:-false}" == true ]]; then
+      systemctl daemon-reload || return 1
+      if ! quietly "$out" systemctl restart "${units[@]}"; then
+        systemctl --no-pager status "${units[@]}" >&2 || true
+        return 1
+      fi
+      return 0
+    fi
     systemctl daemon-reload || return 1
     if [[ "$requested" == cloudflare-tunnel ]]; then
       systemctl enable --quiet deployops-cloudflared || return 1
@@ -767,7 +1117,7 @@ restart_exposure() {
 # Vérifie la route de la console via Traefik sans dépendre du DNS ni du
 # certificat public, qui peut n'être provisionné qu'après la bascule.
 console_ready() {
-  local host scheme=http address=127.0.0.1 port=80 binding=""
+  local host scheme=http address=127.0.0.1 port=80 binding="" status
   host="$(console_host "$url")"
   case "$exposure" in
     lan) address="$ipv4"; port="$http_port" ;;
@@ -781,7 +1131,11 @@ console_ready() {
       if [[ "$address" == '[::]' ]]; then address='[::1]'; fi
       ;;
   esac
-  local status
+  if [[ "${native_without_docker:-false}" == true ]]; then
+    scheme=http
+    address=127.0.0.1
+    port=8080
+  fi
   status="$(curl -ksS --noproxy '*' --max-time 4 --resolve "$host:$port:$address" \
     -o /dev/null -w '%{http_code}' "$scheme://$host:$port/ready")" || return 1
   [[ "$status" == 200 ]]
@@ -879,6 +1233,10 @@ EOF
     printf '  Sauvegarde     : sudo %s/backup.sh backup\n' "$COMPOSE_DIR"
   else
     printf '  Mode           : natif, services systemd deployops-*\n'
+    if [[ "${native_without_docker:-false}" == true ]]; then
+      printf '  API            : http://127.0.0.1:8080\n'
+      printf '  Sans Docker    : Traefik et BuildKit ne sont pas démarrés.\n'
+    fi
     printf '  Configuration  : %s\n' "$config"
     printf '  Sauvegarde     : sudo DEPLOYOPS_MODE=native deployops-backup backup\n'
   fi
@@ -927,6 +1285,7 @@ main() {
   mode="" url="" ipv4="" ipv6="" tunnel=false admin_email="" acme_email="" acme_ca=""
   version="" image="" source_dir="" install_docker=false assume_yes=false
   label="" src="" existing="" admin_later="" exposure="" http_port=80 reconfigure=false
+  native_without_docker=false compose_version="" curl_used_ipv4=false curl_https_detail=""
   # Copie installée (deployops-reconfigure) : reconfiguration seulement.
   if [[ "${0##*/}" == "${RECONFIGURE_BIN##*/}" ]]; then reconfigure=true; fi
   tunnel_token="${DEPLOYOPS_TUNNEL_TOKEN:-}"
@@ -1025,50 +1384,29 @@ main() {
     [[ -d /run/systemd/system ]] || die "le mode natif requiert systemd comme gestionnaire de services"
     command -v apt-get >/dev/null 2>&1 ||
       die "le mode natif s'installe sur Debian ou Ubuntu (apt) ; ailleurs : --mode compose, ou docs/installation/native.md"
-  fi
-
-  local mem_kb
-  mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || echo 0)"
-  if ((mem_kb > 0 && mem_kb < 3500000)); then
-    warn "$((mem_kb / 1024)) Mo de RAM : 4 Go sont un minimum (8 Go conseillés), la construction de l'image peut échouer."
-  fi
-
-  # ---------------------------------------------------------------- Docker
-  step "Docker"
-  if ! command -v docker >/dev/null 2>&1; then
-    if $install_docker || { $interactive && confirm "Docker Engine est absent. L'installer depuis le dépôt officiel de Docker ?"; }; then
-      install_docker_engine
+    install_native_dependencies
+    if command -v docker >/dev/null 2>&1; then
+      step "Docker"
+      verify_docker_toolchain
+      configure_unprivileged_userns
     else
-      die "Docker Engine 25+ est requis (https://docs.docker.com/engine/install/), ou relancez avec --install-docker"
+      native_without_docker=true
+      log "Docker est absent : PostgreSQL et Redis viennent de la distribution, les binaires seront compilés sur l'hôte."
     fi
-  fi
-  docker info >/dev/null 2>&1 || die "le démon Docker ne répond pas (systemctl start docker ?)"
-  local docker_version
-  docker_version="$(docker version --format '{{.Server.Version}}')"
-  ((${docker_version%%.*} >= 25)) || die "Docker $docker_version : la version 25 ou plus récente est requise"
-  docker compose version >/dev/null 2>&1 || die "le plugin Docker Compose v2 est requis (paquet docker-compose-plugin)"
-  docker buildx version >/dev/null 2>&1 || die "le plugin buildx est requis (paquet docker-buildx-plugin)"
-  local compose_version
-  compose_version="$(docker compose version --short | sed 's/^v//')"
-  log "Docker $docker_version, Compose $compose_version et buildx présents."
-
-  # BuildKit rootless (ADR-008) a besoin des espaces de noms utilisateur non
-  # privilégiés, que certaines distributions restreignent.
-  # sysctl -p renvoie un échec sur Ubuntu 24.04 même quand la clé est
-  # appliquée, et set -e arrêterait alors l'installation sans message.
-  # sysctl -w est la forme qui réussit sur ces systèmes.
-  local userns_conf=/etc/sysctl.d/60-deployops-userns.conf
-  if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
-    printf 'kernel.apparmor_restrict_unprivileged_userns = 0\n' >>"$userns_conf"
-    sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 ||
-      die "impossible d'autoriser les espaces de noms utilisateur (BuildKit rootless)"
-    log "Espaces de noms utilisateur autorisés pour BuildKit rootless ($userns_conf)."
-  fi
-  if [[ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" == 0 ]]; then
-    printf 'kernel.unprivileged_userns_clone = 1\n' >>"$userns_conf"
-    sysctl -q -w kernel.unprivileged_userns_clone=1 ||
-      die "impossible d'autoriser les espaces de noms utilisateur (BuildKit rootless)"
-    log "Espaces de noms utilisateur autorisés pour BuildKit rootless ($userns_conf)."
+  else
+    local mem_kb
+    mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || echo 0)"
+    warn_compose_image_memory "$mem_kb"
+    step "Docker"
+    if docker_install_prompt_applies; then
+      if $install_docker || { $interactive && confirm "Docker Engine est absent. L'installer depuis le dépôt officiel de Docker ?"; }; then
+        install_docker_engine
+      else
+        die "Docker Engine 25+ est requis (https://docs.docker.com/engine/install/), ou relancez avec --install-docker"
+      fi
+    fi
+    verify_docker_toolchain
+    configure_unprivileged_userns
   fi
 
   # ---------------------------------------------------------------- Exposition et configuration
@@ -1122,6 +1460,9 @@ main() {
   fi
 
   # ---------------------------------------------------------------- Version et image
+  if [[ -n "$image" && "$native_without_docker" == true ]]; then
+    die "--image requiert Docker, qui n'est pas installé"
+  fi
   if [[ -n "$image" ]]; then
     [[ -n "$source_dir" ]] || die "--image requiert --source (fichiers Compose, unités systemd)"
     docker image inspect "$image" >/dev/null 2>&1 || die "image introuvable : $image"
@@ -1152,7 +1493,9 @@ main() {
     src="$tmp/src"
   fi
 
-  if [[ -z "$image" ]]; then
+  if [[ "$native_without_docker" == true ]]; then
+    build_native_from_source "$src"
+  elif [[ -z "$image" ]]; then
     image="deployops:$label"
     if [[ "$label" != *-dirty && "$label" != local ]] && docker image inspect "$image" >/dev/null 2>&1; then
       log "Image $image déjà construite."

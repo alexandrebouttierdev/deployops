@@ -179,7 +179,7 @@ image: ## Construit l'image de livraison (API, Worker, interface web)
 
 image-lint: ## hadolint (Dockerfile), shellcheck (scripts d'installation et de test), validation du Compose
 	$(DOCKER) run --rm -i $(HADOLINT_IMAGE) < Dockerfile
-	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/native-install.sh /mnt/scripts/test/browser-e2e-server.sh /mnt/install.sh /mnt/uninstall.sh /mnt/scripts/test/installer.sh /mnt/scripts/test/install-exposure.sh
+	$(DOCKER) run --rm -v "$(CURDIR):/mnt:ro" $(SHELLCHECK_IMAGE) /mnt/deploy/backup.sh /mnt/deploy/compose/setup.sh /mnt/scripts/test/compose-install.sh /mnt/scripts/test/native-install.sh /mnt/scripts/test/browser-e2e-server.sh /mnt/install.sh /mnt/uninstall.sh /mnt/scripts/test/installer.sh /mnt/scripts/test/install-exposure.sh /mnt/scripts/test/install-mode.sh
 	mkdir -p var/compose-lint && cp deploy/compose/* var/compose-lint/ && cp deploy/compose/env.example var/compose-lint/.env
 	POSTGRES_PASSWORD=lint DEPLOYOPS_REDIS_PASSWORD=lint DOCKER_GID=0 $(DOCKER) compose --project-directory var/compose-lint config -q
 	POSTGRES_PASSWORD=lint DEPLOYOPS_REDIS_PASSWORD=lint DOCKER_GID=0 LAN_BIND_ADDR=192.168.1.28 COMPOSE_FILE=$(CURDIR)/var/compose-lint/compose.yaml:$(CURDIR)/var/compose-lint/compose.lan.yaml $(DOCKER) compose --project-directory var/compose-lint config -q
