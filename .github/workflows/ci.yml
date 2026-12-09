@@ -264,6 +264,9 @@ jobs:
       - name: Sélection de la version de l'installateur
         run: bash scripts/test/install-release.sh
 
+      - name: Mode natif sans Docker, et repli IPv4 du dépôt Docker
+        run: bash scripts/test/install-mode.sh
+
       - name: Télécharger le code source du commit depuis GitHub
         if: github.event_name == 'push' && github.repository == 'alexandrebouttierdev/deployops'
         run: bash scripts/test/install-release.sh "$GITHUB_SHA"

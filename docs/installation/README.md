@@ -39,15 +39,23 @@ console ; en direct, l'adresse de la console et l'IP publique ; avec
 Cloudflare Tunnel, l'adresse de la console et le jeton du tunnel. Il demande
 enfin l'e-mail de l'administrateur, puis :
 
-1. vérifie Docker Engine 25+, Compose v2 et buildx, et propose d'installer
-   Docker depuis son dépôt officiel s'il manque (Debian, Ubuntu) ;
-2. autorise les espaces de noms utilisateur si la distribution les restreint
-   (BuildKit rootless, voir les prérequis) ;
-3. télécharge le code de la dernière release stable à un **commit exact**
-   et construit l'image sur le serveur. Tant qu'aucune release stable n'est
-   publiée, GitHub signale son absence et le script utilise `dev`. En cas
-   d'erreur de récupération, réessayez ou indiquez `--version` ;
-4. installe la configuration, génère les secrets et la clé de chiffrement,
+1. en mode Docker Compose, vérifie Docker Engine 25+, Compose v2 et buildx,
+   et propose d'installer Docker depuis son dépôt officiel s'il manque
+   (Debian, Ubuntu). Si la connexion vers `download.docker.com` est refusée
+   tout de suite (souvent l'IPv6, sans route, en quelques millisecondes), le
+   script réessaie en IPv4 ;
+2. en mode natif, n'exige pas Docker et ne propose pas de l'installer. Il
+   installe PostgreSQL, Redis et OpenSSL de la distribution s'ils manquent.
+   Si `docker` est déjà utilisable, il construit l'image ; sinon il compile
+   l'API, le Worker et l'interface sur l'hôte ;
+3. autorise les espaces de noms utilisateur lorsque Docker est utilisé et que
+   la distribution les restreint (BuildKit rootless, voir les prérequis) ;
+4. télécharge le code de la dernière release stable à un **commit exact**.
+   En mode Compose (ou en natif si Docker est déjà là), il construit l'image
+   sur le serveur. Tant qu'aucune release stable n'est publiée, GitHub signale
+   son absence et le script utilise `dev`. En cas d'erreur de récupération,
+   réessayez ou indiquez `--version` ;
+5. installe la configuration, génère les secrets et la clé de chiffrement,
    démarre les services et crée l'administrateur (mot de passe saisi sans
    écho).
 
@@ -128,7 +136,10 @@ Docker par `make test-install-exposure`.
 
 - Linux x86_64 ou arm64, 2 vCPU et 4 Go de RAM au minimum (8 Go conseillés :
   le démon de build est limité à 4 Go par défaut).
-- Docker Engine 25 ou plus récent, avec le plugin Compose v2.
+- Docker Engine 25 ou plus récent, avec le plugin Compose v2, pour le mode
+  Docker Compose et pour le mode natif lorsque Traefik et BuildKit tournent
+  en conteneurs. Sans Docker, `install.sh --mode native` installe PostgreSQL
+  et Redis de la distribution et compile les binaires sur l'hôte.
 - Exposition `direct` : ports 80 et 443 ouverts vers Internet, et un nom de
   domaine pour la console (ex. `deploy.example.com`) dont les enregistrements
   A/AAAA pointent vers le serveur. Rien d'autre n'a besoin d'être exposé
