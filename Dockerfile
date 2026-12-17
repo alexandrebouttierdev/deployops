@@ -35,10 +35,7 @@ RUN apk add --no-cache git
 ARG COMPOSE_VERSION=v5.8.1
 RUN git clone --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose.git /src/compose
 WORKDIR /src/compose
-RUN go mod edit -require=golang.org/x/net@v0.64.0 && \\
-    go mod download && \\
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \\
-    -o /out/docker-compose ./cmd
+RUN go mod edit -require=golang.org/x/net@v0.64.0 && go mod download && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" -o /out/docker-compose ./cmd
 
 # ---------------------------------------------------------------- Exécution
 # Image officielle du client Docker : CLI, buildx, compose, git et ssh aux
