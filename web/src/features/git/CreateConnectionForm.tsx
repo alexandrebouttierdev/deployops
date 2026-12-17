@@ -23,7 +23,7 @@ type Values = z.infer<typeof schema>;
 
 const SCOPES = {
   github: "Fine-grained token : Contents et Metadata en lecture (token classique : repo).",
-  gitlab: "Personal, group ou project access token avec read_api et read_repository.",
+  gitlab: "Utilisez un jeton d’accès personnel classique (Legacy), et non un jeton affiné (Granular). Cochez read_api et read_repository. Les jetons de groupe ou de projet classiques avec ces deux scopes sont également acceptés.",
 } as const;
 
 export function CreateConnectionForm({ onDone }: { onDone: () => void }) {
