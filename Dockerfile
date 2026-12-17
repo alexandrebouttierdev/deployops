@@ -50,7 +50,8 @@ LABEL org.opencontainers.image.title="DeployOps" \
 RUN apk upgrade --no-cache && \
     addgroup -S -g 10001 deployops && \
     adduser -S -D -u 10001 -G deployops -h /home/deployops deployops
-COPY --from=go /out/ /usr/local/bin/\nCOPY --from=compose /out/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
+COPY --from=go /out/ /usr/local/bin/
+COPY --from=compose /out/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 COPY --from=web /src/web/dist/ /usr/share/deployops/web/
 ENV DEPLOYOPS_WEB_DIR=/usr/share/deployops/web \
     DEPLOYOPS_API_ADDR=0.0.0.0:8080 \
