@@ -31,11 +31,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # Rebuild from source with patched Go stdlib and x/net. The plugin bundled
 # in the Docker CLI image is independently versioned and may lag behind.
 FROM golang:1.27.5-alpine3.25 AS compose
-RUN apk add --no-cache git
+RUN apk add --no-cache git=2.56.1-r0
 ARG COMPOSE_VERSION=v5.8.1
 RUN git clone --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose.git /src/compose
 WORKDIR /src/compose
-RUN go mod edit -require=golang.org/x/net@v0.64.0 && go mod download && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" -o /out/docker-compose ./cmd
+RUN go mod edit -require=golang.org/x/net@v0.64.0 -require=golang.org/x/crypto@v0.60.0 && go mod tidy && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" -o /out/docker-compose ./cmd
 
 # ---------------------------------------------------------------- Exécution
 # Image officielle du client Docker : CLI, buildx, compose, git et ssh aux
