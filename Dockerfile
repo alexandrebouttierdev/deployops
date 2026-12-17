@@ -45,7 +45,8 @@ WORKDIR /go/src/github.com/docker/cli
 ARG DOCKER_CLI_VERSION=v29.9.3
 RUN git clone --depth 1 --branch "${DOCKER_CLI_VERSION}" https://github.com/docker/cli.git .
 ENV GOFLAGS=-trimpath
-RUN CGO_ENABLED=0 GO_STRIP=1 TARGET=/out ./scripts/build/binary
+RUN CGO_ENABLED=0 GO_STRIP=1 TARGET=/out ./scripts/build/binary && \
+    cp -L /out/docker /out/docker-bin && mv /out/docker-bin /out/docker
 
 # ---------------------------------------------------------------- Buildx recompilé avec Go et x/net corrigés
 # Commit amont épinglé pour une construction reproductible.
