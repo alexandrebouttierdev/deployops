@@ -14,7 +14,7 @@ COPY web/ ./
 RUN pnpm build
 
 # ---------------------------------------------------------------- Binaires Go
-FROM golang:1.26.12-alpine3.25 AS go
+FROM golang:1.27.5-alpine3.25 AS go
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 COPY go.mod go.sum ./
@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # ---------------------------------------------------------------- Docker Compose CLI plugin
 # Rebuild from source with patched Go stdlib and x/net. The plugin bundled
 # in the Docker CLI image is independently versioned and may lag behind.
-FROM golang:1.26.12-alpine3.25 AS compose
+FROM golang:1.27.5-alpine3.25 AS compose
 RUN apk add --no-cache git
 ARG COMPOSE_VERSION=v5.8.1
 RUN git clone --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose.git /src/compose
