@@ -14,7 +14,7 @@ COPY web/ ./
 RUN pnpm build
 
 # ---------------------------------------------------------------- Binaires Go
-FROM golang:1.26.11-alpine3.24 AS go
+FROM golang:1.26.12-alpine3.25 AS go
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 COPY go.mod go.sum ./
@@ -26,6 +26,19 @@ ARG VERSION=dev
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -ldflags "-s -w" -o /out/deployops-api ./cmd/api && \
     go build -ldflags "-s -w" -o /out/deployops-worker ./cmd/worker
+
+# ---------------------------------------------------------------- Docker Compose CLI plugin
+# Rebuild from source with patched Go stdlib and x/net. The plugin bundled
+# in the Docker CLI image is independently versioned and may lag behind.
+FROM golang:1.26.12-alpine3.25 AS compose
+RUN apk add --no-cache git
+ARG COMPOSE_VERSION=v5.8.1
+RUN git clone --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose.git /src/compose
+WORKDIR /src/compose
+RUN go mod edit -require=golang.org/x/net@v0.64.0 && \\
+    go mod download && \\
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \\
+    -o /out/docker-compose ./cmd
 
 # ---------------------------------------------------------------- Exécution
 # Image officielle du client Docker : CLI, buildx, compose, git et ssh aux
@@ -40,7 +53,7 @@ LABEL org.opencontainers.image.title="DeployOps" \
 RUN apk upgrade --no-cache && \
     addgroup -S -g 10001 deployops && \
     adduser -S -D -u 10001 -G deployops -h /home/deployops deployops
-COPY --from=go /out/ /usr/local/bin/
+COPY --from=go /out/ /usr/local/bin/\nCOPY --from=compose /out/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 COPY --from=web /src/web/dist/ /usr/share/deployops/web/
 ENV DEPLOYOPS_WEB_DIR=/usr/share/deployops/web \
     DEPLOYOPS_API_ADDR=0.0.0.0:8080 \
